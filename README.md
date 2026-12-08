@@ -118,3 +118,7 @@ jbx make-run mk-run -C ~/doppler docs   # run it, whatever it is
 
 An **undefined** variable is an error, never an empty string — see
 [the docs](https://just-buildit.github.io/just-bashit/libraries/make-run/).
+
+## Authors
+
+Matthew T. Hunter, Ph.D. and Claude Code et al. (AI Assistance)
