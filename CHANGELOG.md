@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- **`setup-system` adds a new ssh key to GitHub itself.** When `gh` is
+    installed, the ssh step signs you in (a one-time code in your browser,
+    announced first) and runs `gh ssh-key add` with the host name as the
+    title. A key GitHub already has is not added twice. Without a sign-in,
+    or under `--yes`, it prints the command as before and does not open a
+    browser.
+
 ## [0.15.0] - 2026-11-18
 
 ### Added
