@@ -1566,6 +1566,88 @@ _ps_ver() {
 	refute_output --partial "releases/download"
 }
 
+# gh step ---------------------------------------------------------------
+# A release fixture laid out as GitHub's archive is, with the checksum file
+# that names it. The curl stub copies these instead of downloading: it reads
+# the fixture directory from GH_FIXTURE and serves the checksum file when the
+# URL ends in checksums.txt. JB_GH names a command that does not exist, so
+# the step does not see a real gh on this machine.
+_gh_fixture() { # fixture dir, digest (empty = the real one)
+	local t="$1" digest="$2" stubs="$1/stubs"
+	mkdir -p "${t}/tree/gh_2.106.1_linux_amd64/bin" "${stubs}"
+	printf '#!/bin/bash\necho "gh version 2.106.1 (fixture)"\n' \
+		>"${t}/tree/gh_2.106.1_linux_amd64/bin/gh"
+	chmod +x "${t}/tree/gh_2.106.1_linux_amd64/bin/gh"
+	tar czf "${t}/gh.tar.gz" -C "${t}/tree" gh_2.106.1_linux_amd64
+	[[ -n ${digest} ]] || digest="$(sha256sum "${t}/gh.tar.gz" | cut -d' ' -f1)"
+	printf '%s  gh_2.106.1_linux_amd64.tar.gz\n' "${digest}" \
+		>"${t}/checksums.txt"
+	cat >"${stubs}/curl" <<'EOF'
+#!/bin/bash
+out=""
+for a in "$@"; do
+	[[ ${prev:-} == -o ]] && out=$a
+	prev=$a
+done
+case "${!#}" in
+*checksums.txt) cp "${GH_FIXTURE}/checksums.txt" "${out}" ;;
+*) cp "${GH_FIXTURE}/gh.tar.gz" "${out}" ;;
+esac
+EOF
+	chmod +x "${stubs}/curl"
+}
+
+@test 'gh step installs the pinned release once its checksum matches' {
+	local t="${BATS_TEST_TMPDIR}/gh"
+	_gh_fixture "${t}" ""
+	run env PATH="${t}/stubs:${PATH}" GH_FIXTURE="${t}" JB_GH=jb-test-gh \
+		JB_UNAME_S=Linux JB_UNAME_M=x86_64 JB_GH_DIR="${t}/bin" \
+		setup-system.sh -s gh
+	assert_success
+	assert_output --partial "gh:      ok (2.106.1, ${t}/bin/gh)"
+	run "${t}/bin/gh" --version
+	assert_output --partial "fixture"
+}
+
+# A tampered download must not be unpacked, or left behind as a gh.
+@test 'gh step refuses an archive that does not match the release checksum' {
+	local t="${BATS_TEST_TMPDIR}/gh-bad"
+	_gh_fixture "${t}" "0000000000000000000000000000000000000000000000000000000000000000"
+	run env PATH="${t}/stubs:${PATH}" GH_FIXTURE="${t}" JB_GH=jb-test-gh \
+		JB_UNAME_S=Linux JB_UNAME_M=x86_64 JB_GH_DIR="${t}/bin" \
+		setup-system.sh -s gh
+	assert_success
+	assert_output --partial "does not match the release checksum"
+	assert_output --partial "gh:      failed"
+	assert [ ! -e "${t}/bin/gh" ]
+}
+
+@test 'gh step downloads nothing on a dry run' {
+	run env JB_GH=jb-test-gh JB_UNAME_S=Linux JB_UNAME_M=arm64 \
+		JB_GH_DIR="${BATS_TEST_TMPDIR}/gh-dry" setup-system.sh -n -s gh
+	assert_success
+	assert_output --partial "would download"
+	assert_output --partial "gh_2.106.1_linux_arm64.tar.gz"
+	assert [ ! -e "${BATS_TEST_TMPDIR}/gh-dry" ]
+}
+
+# A gh already on PATH is left alone: a distro package or a hand install
+# keeps its place, and nothing is downloaded over it.
+@test 'gh step leaves an installed gh alone' {
+	run env JB_GH=sh JB_UNAME_S=Linux JB_UNAME_M=x86_64 setup-system.sh -n -s gh
+	assert_success
+	assert_output --partial "gh:      ok (already installed"
+	refute_output --partial "would download"
+}
+
+@test 'gh step skips a platform without a GitHub release' {
+	run env JB_GH=jb-test-gh JB_UNAME_S=FreeBSD JB_UNAME_M=amd64 \
+		setup-system.sh -n -s gh
+	assert_success
+	assert_output --partial "gh:      skipped (no release for FreeBSD"
+	refute_output --partial "would download"
+}
+
 @test 'pwsh step skips a platform it cannot provision' {
 	run env JB_PWSH=no-pwsh-here JB_UNAME_S=MINGW64_NT-10.0 \
 		JB_UNAME_M=x86_64 setup-system.sh -n -s pwsh
@@ -2149,16 +2231,16 @@ _default_steps() {
 @test 'sshd is a default step on native Windows' {
 	_native_stubs
 	run _default_steps
-	assert_output "deps,folders,shell,ssh,sshd,git,tools,pwsh,claude"
+	assert_output "deps,gh,folders,shell,ssh,sshd,git,tools,pwsh,claude"
 }
 
 @test 'sshd stays opt-in on Linux and from WSL' {
 	_sshd_stubs
 	run _default_steps
-	assert_output "deps,folders,shell,ssh,git,tools,pwsh,claude"
+	assert_output "deps,gh,folders,shell,ssh,git,tools,pwsh,claude"
 	echo "Linux version 6.8.0-generic" >"${JB_PROC_VERSION}"
 	run _default_steps
-	assert_output "deps,folders,shell,ssh,git,tools,pwsh,claude"
+	assert_output "deps,gh,folders,shell,ssh,git,tools,pwsh,claude"
 }
 
 @test 'sshd: native Windows asks the elevated run for the ssh-agent service too' {
@@ -2372,7 +2454,7 @@ _crt() { printf 'jb-windows-root-%s.crt' "$(tr 'A-F' 'a-f' <<<"$1")"; }
 	_certs_fixture
 	# folders left out too: on the Windows runner it is a default step that
 	# runs powershell.exe, which this fixture's call log would record (#204).
-	run setup-system.sh -x deps,folders,tools,pwsh,claude
+	run setup-system.sh -x deps,gh,folders,tools,pwsh,claude
 	assert_success
 	refute_output --partial "certs —"
 	run cat "${CALLS}"
