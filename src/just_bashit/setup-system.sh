@@ -1758,6 +1758,39 @@ _macos_github_identity() {
 	_info "github.com uses ${key} (${cfg})"
 }
 
+# _ssh_gh_register KEY TITLE -- add KEY's public half to the GitHub account gh
+# is signed in to, so a new key needs no copy-paste. Returns 0 when GitHub has
+# the key afterwards, 1 when the caller should print the command instead.
+#
+# Sign-in opens a browser, so it runs only at a terminal and never under
+# --yes: an unattended run says what to run and carries on. --skip-ssh-key
+# stops gh's own key prompt, which would otherwise ask for the same upload a
+# second time. A key GitHub already has is matched on its base64 blob, not its
+# title, so a renamed key is not added twice.
+_ssh_gh_register() {
+	local key=$1 title=$2 blob
+	_have gh || return 1
+	blob="$(cut -d' ' -f2 "${key}.pub")"
+	if ! gh auth status >/dev/null 2>&1; then
+		if [[ ${ASSUME_YES} -eq 1 || ! -t 0 ]]; then
+			return 1
+		fi
+		_info "signing in to GitHub, so the key can be added"
+		_info "a one-time code opens in your browser; no key prompt follows"
+		gh auth login -h github.com -p ssh -w --skip-ssh-key || return 1
+	fi
+	if grep -qF -- "${blob}" <<<"$(gh ssh-key list 2>/dev/null)"; then
+		_info "GitHub already has ${key}.pub"
+		return 0
+	fi
+	if ! gh ssh-key list >/dev/null 2>&1; then
+		_info "adding the admin:public_key scope (one-time code in your browser)"
+		gh auth refresh -h github.com -s admin:public_key || return 1
+	fi
+	gh ssh-key add "${key}.pub" --title "${title}" || return 1
+	_info "added ${key}.pub to GitHub as '${title}'"
+}
+
 # ssh — directory permissions, then a key if the user has none.
 step_ssh() {
 	_head "ssh — agent keys"
@@ -1838,12 +1871,14 @@ step_ssh() {
 	if [[ ${DRY_RUN} -eq 0 && -r "${key}.pub" ]]; then
 		# Still explicit: the sweep above ran before this key existed.
 		_run chmod go-rwx "${key}"
-		_say ""
-		_info "public key — add it to GitHub:"
-		_say ""
-		cat "${key}.pub"
-		_say ""
-		_info "gh ssh-key add ${key}.pub --title '${name}'"
+		if ! _ssh_gh_register "${key}" "${name}"; then
+			_say ""
+			_info "public key — add it to GitHub:"
+			_say ""
+			cat "${key}.pub"
+			_say ""
+			_info "gh ssh-key add ${key}.pub --title '${name}'"
+		fi
 	fi
 
 	# A new box key on WSL goes to the Windows profile at once, so the next

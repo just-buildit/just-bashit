@@ -537,6 +537,48 @@ ssh-keygen removal is not reproducible under MSYS2"
 	assert_equal "$(find "${HOME}/.ssh" -name '*.pub' | wc -l)" 1
 }
 
+# A stub gh that records its arguments. Its `auth status` exits with the
+# given code, so 0 is signed in and 1 is not; every other call succeeds and
+# prints nothing, which is all `ssh-key list` needs to show an empty account.
+_stub_gh() { # auth-status exit code -> stub dir, which is printed
+	local dir="${BATS_TEST_TMPDIR}/ghstub"
+	mkdir -p "${dir}"
+	cat >"${dir}/gh" <<-EOF
+		#!/usr/bin/env bash
+		printf '%s\n' "\$*" >>"${dir}/calls"
+		if [ "\$1 \$2" = "auth status" ]; then exit $1; fi
+		exit 0
+	EOF
+	chmod +x "${dir}/gh"
+	printf '%s' "${dir}"
+}
+
+# gh registers a new key itself, so the printed command is not needed.
+@test 'ssh step adds a new key to GitHub with gh' {
+	command -v ssh-keygen >/dev/null 2>&1 || skip "ssh-keygen not installed"
+	local gh_dir
+	gh_dir="$(_stub_gh 0)"
+	run env PATH="${gh_dir}:${PATH}" HOSTNAME=fakebox setup-system.sh -y -s ssh
+	assert_success
+	assert_output --partial "added ${HOME}/.ssh/fakebox.pub to GitHub as 'fakebox'"
+	refute_output --partial "public key — add it to GitHub"
+	run cat "${gh_dir}/calls"
+	assert_output --partial "ssh-key add ${HOME}/.ssh/fakebox.pub --title fakebox"
+}
+
+# Without a sign-in, an unattended run cannot open the browser, so it prints
+# the command as before and never calls ssh-key add.
+@test 'ssh step prints the key when gh is not signed in and --yes is set' {
+	command -v ssh-keygen >/dev/null 2>&1 || skip "ssh-keygen not installed"
+	local gh_dir
+	gh_dir="$(_stub_gh 1)"
+	run env PATH="${gh_dir}:${PATH}" HOSTNAME=fakebox setup-system.sh -y -s ssh
+	assert_success
+	assert_output --partial "public key — add it to GitHub"
+	run cat "${gh_dir}/calls"
+	refute_output --partial "ssh-key add"
+}
+
 # The key is named after the host by bash's own $HOSTNAME, never
 # hostname(1): Fedora's WSL image has no hostname command, and the old
 # fallback named the key `id_ed25519` there (2026-10-03). Pinning HOSTNAME
