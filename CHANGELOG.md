@@ -4,6 +4,12 @@
 
 ### Changed
 
+- **`setup-system` installs gh from GitHub's release.** A new `gh` step,
+    after `deps`, downloads the pinned gh release for this machine, checks
+    it against the release's checksum file, and installs it to
+    `~/.local/bin` with no sudo. A gh already on PATH is left alone, and
+    native Windows keeps winget's.
+
 - **`setup-system` adds a new ssh key to GitHub itself.** When `gh` is
     installed, the ssh step signs you in (a one-time code in your browser,
     announced first) and runs `gh ssh-key add` with the host name as the
