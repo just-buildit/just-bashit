@@ -23,7 +23,7 @@ _JBS_BASE="${JB_JBS_BASE:-https://just-buildit.github.io/jbs}"
 # The array is the one declaration. The string is derived from it, for
 # messages only: matching a step against a space-joined string accepts
 # 'sshd git' as one step, because the two are adjacent in it (#196).
-_STEPS_ALL=(deps certs folders shell ssh sshd git tools pwsh claude)
+_STEPS_ALL=(deps gh certs folders shell ssh sshd git tools pwsh claude)
 _STEPS_ALL_STR="$(
 	IFS=' '
 	printf '%s' "${_STEPS_ALL[*]}"
@@ -64,6 +64,9 @@ read -r -d '' HELP <<-'EOF' || true
 	          just-runit secret), then the packages of any
 	          bootstrap.toml in the current directory (delegates to
 	          install-deps).
+	  gh      Install the GitHub CLI from its release on GitHub, pinned and
+	          checksum-verified, into ~/.local/bin, when no gh is on PATH.
+	          Native Windows gets gh from winget in deps instead.
 	  certs   WSL only, and only when asked for (-s certs): install
 	          Windows' trusted root certificates into the distro trust
 	          store beside its Mozilla bundle, one file per root, and
@@ -686,6 +689,144 @@ _baseline_sections() {
 		printf 'winget\n'
 	fi
 	return 0
+}
+
+# ---------------------------------------------------------------------------
+# gh — the GitHub CLI, from GitHub's own release (the gh step).
+#
+# Why not the distro package: the ssh step signs in with gh and registers the
+# new key, and sync-repos lists the org's repos with it, so gh has to be the
+# same version everywhere. Distro packages lag (apt's gh is 2.46 on Ubuntu
+# 26.04) and differ by name and by build. The release archive is the same
+# bytes on every box.
+#
+# _GH_VER is pinned, like _PS_VER, and bumped on purpose. The archive is
+# checked against the release's own checksum file before anything is
+# unpacked. It goes to ~/.local/bin, which needs no sudo.
+#
+# JB_GH_DIR and JB_GH_BASE let the suite point the install at a scratch
+# directory and at fixtures.
+# ---------------------------------------------------------------------------
+_GH_VER="2.106.1"
+_GH_BASE="${JB_GH_BASE:-https://github.com/cli/cli/releases/download}"
+_GH_DIR="${JB_GH_DIR:-${HOME}/.local/bin}"
+
+# _gh_asset -- the release archive for this machine, or return 1 when there
+# is none. Linux has tar.gz builds; macOS has zip builds. Windows never gets
+# here: winget installs it.
+_gh_asset() {
+	local os arch
+	case "${_UNAME_S}" in
+	Linux) os=linux ;;
+	Darwin) os=macOS ;;
+	*) return 1 ;;
+	esac
+	case "${_UNAME_M}" in
+	x86_64 | amd64) arch=amd64 ;;
+	aarch64 | arm64) arch=arm64 ;;
+	*) return 1 ;;
+	esac
+	if [[ ${os} == macOS ]]; then
+		printf 'gh_%s_macOS_%s.zip\n' "${_GH_VER}" "${arch}"
+	else
+		printf 'gh_%s_linux_%s.tar.gz\n' "${_GH_VER}" "${arch}"
+	fi
+}
+
+# _sha256 FILE -- the hex digest, from whichever tool this machine has.
+_sha256() {
+	if _have sha256sum; then
+		sha256sum "$1" | cut -d' ' -f1
+	else
+		shasum -a 256 "$1" | cut -d' ' -f1
+	fi
+}
+
+# _gh_install_binary -- download, verify and install gh. Returns 1 on any
+# failure, with nothing left installed: the archive is only unpacked once its
+# digest matches the release's.
+_gh_install_binary() {
+	local archive inner base tmp want got fetch
+	if ! archive="$(_gh_asset)"; then
+		_warn "no gh release for ${_UNAME_S}/${_UNAME_M}"
+		return 1
+	fi
+	base="${_GH_BASE}/v${_GH_VER}"
+	if [[ ${DRY_RUN} -eq 1 ]]; then
+		_info "would download ${base}/${archive} and install gh to ${_GH_DIR}"
+		return 0
+	fi
+	if ! _have curl; then
+		_warn "curl not installed — cannot download gh"
+		return 1
+	fi
+	tmp="$(mktemp -d "${TMPDIR:-/tmp}/jb-gh.XXXXXX")"
+	_curl_retry_opts_init
+	_curl_tls_init
+	fetch=(curl -sSL --fail "${_CURL_RETRY_OPTS[@]}" --connect-timeout 30
+		"${_CURL_TLS[@]+"${_CURL_TLS[@]}"}")
+	_info "installing gh ${_GH_VER} (${_UNAME_S}/${_UNAME_M}) from ${base}"
+	if ! "${fetch[@]}" -o "${tmp}/${archive}" "${base}/${archive}" ||
+		! "${fetch[@]}" -o "${tmp}/checksums.txt" \
+			"${base}/gh_${_GH_VER}_checksums.txt"; then
+		_warn "could not download gh ${_GH_VER} from ${base}"
+		rm -rf "${tmp}"
+		return 1
+	fi
+
+	want="$(awk -v f="${archive}" '$2 == f {print $1}' "${tmp}/checksums.txt")"
+	got="$(_sha256 "${tmp}/${archive}")"
+	if [[ -z ${want} || ${want} != "${got}" ]]; then
+		_warn "gh ${archive} does not match the release checksum (want '${want:-none}', got ${got})"
+		rm -rf "${tmp}"
+		return 1
+	fi
+
+	inner="${archive%.tar.gz}"
+	inner="${inner%.zip}"
+	case ${archive} in
+	*.zip) unzip -q "${tmp}/${archive}" -d "${tmp}" ;;
+	*) tar -xzf "${tmp}/${archive}" -C "${tmp}" ;;
+	esac
+	if mkdir -p "${_GH_DIR}" &&
+		install -m 0755 "${tmp}/${inner}/bin/gh" "${_GH_DIR}/gh"; then
+		_path_add "${_GH_DIR}"
+		_info "gh installed to ${_GH_DIR}/gh"
+		rm -rf "${tmp}"
+		return 0
+	fi
+	_warn "installing gh to ${_GH_DIR} failed"
+	rm -rf "${tmp}"
+	return 1
+}
+
+# step_gh -- gh is on PATH already: leave it alone. Native Windows: winget
+# put it there in deps. Otherwise install the pinned release.
+step_gh() {
+	_head "gh — GitHub CLI"
+	# JB_GH names the command to look for, so the suite can hide a real gh.
+	if _have "${JB_GH:-gh}"; then
+		_result "gh:      ok (already installed: $(command -v "${JB_GH:-gh}"))"
+		return 0
+	fi
+	_pwsh_uname_init
+	if _on_native_windows; then
+		_result "gh:      skipped (winget installs it in deps)"
+		return 0
+	fi
+	if ! _gh_asset >/dev/null; then
+		_result "gh:      skipped (no release for ${_UNAME_S}/${_UNAME_M})"
+		return 0
+	fi
+	if [[ ${DRY_RUN} -eq 1 ]]; then
+		_gh_install_binary
+		return 0
+	fi
+	if _gh_install_binary; then
+		_result "gh:      ok (${_GH_VER}, ${_GH_DIR}/gh)"
+	else
+		_result "gh:      failed (see above; the ssh step will print the key command instead)"
+	fi
 }
 
 step_deps() {
