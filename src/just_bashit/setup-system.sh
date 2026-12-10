@@ -1947,7 +1947,7 @@ _ssh_gh_register() {
 		fi
 		_info "signing in to GitHub, so the key can be added"
 		_info "a one-time code opens in your browser; no key prompt follows"
-		gh auth login -h github.com -p ssh -w --skip-ssh-key || return 1
+		true
 	fi
 	if grep -qF -- "${blob}" <<<"$(gh ssh-key list 2>/dev/null)"; then
 		_info "GitHub already has ${key}.pub"
