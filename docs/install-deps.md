@@ -599,11 +599,11 @@ jbx install-deps -File path\to\deps.toml
 | Option    | Meaning                                                               |
 | --------- | --------------------------------------------------------------------- |
 | `-File`   | the TOML to read (default `bootstrap.toml`)                           |
-| `-Group`  | the group to install (default: every group with a winget table)       |
+| `-Group`  | the group to install (default: every group in the file; see below)    |
 | `-DryRun` | print what would be installed; change nothing                         |
 | `-Yes`    | never prompt (a prompt would otherwise ask before a UAC-needing step) |
 
-Each package is probed with `winget list --id ID --exact` and installed only
+Without -Group, every group in the file is read -- unless\\n[tools.install-deps] groups = [...] is set, in which case that list is the\\ndefault, exactly as for the bash script (see [Default groups](#default-groups)).\\nA group with no winget table installs nothing.\\n\\nEach package is probed with `winget list --id ID --exact` and installed only
 when absent, with the same flags as the bash script (`--exact --source winget --silent --accept-package-agreements --accept-source-agreements --disable-interactivity`). A package with `vs_requires` (Visual Studio Build
 Tools with workloads) is checked with `vswhere` and installed or modified with
 the Visual Studio installer's own arguments, `--add` per workload, one UAC
