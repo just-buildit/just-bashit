@@ -185,7 +185,7 @@ jbx setup-system -s folders -n   # which folders are on OneDrive, and what would
 jbx setup-system -x folders      # everything else, folders left alone
 ```
 
-The work is `windows-folders.ps1`, run in Windows PowerShell as you. It
+The work is `windows-folders.ps1`, run as you in the same PowerShell that runs the script. It
 writes only `HKCU`, so it needs no UAC prompt. For each of `Personal`
 (Documents), `Desktop`, `My Pictures`, `My Music` and `My Video` under
 `HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders`
@@ -685,21 +685,21 @@ ______________________________________________________________________
 
 ## Options
 
-| Flag       | Long form                   | Description                                                                                                                                                                                                                                                        |
-| ---------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `-h`       | `--help`                    | Show help and exit                                                                                                                                                                                                                                                 |
-| `-n`       | `--dry-run`                 | Print the plan; change nothing                                                                                                                                                                                                                                     |
-| `-v`       | `--verbose`                 | Print extra detail                                                                                                                                                                                                                                                 |
-| `-y`       | `--yes`                     | Never prompt: the ssh key gets an empty passphrase (see the ssh warning above), and on Windows no UAC prompt is raised -- a step that needs admin runs directly in an admin shell or over the admin ssh channel, and is skipped otherwise ([sshd](#the-sshd-step)) |
-| `-s STEPS` | `--steps STEPS`             | Comma-separated steps to run                                                                                                                                                                                                                                       |
-| `-x STEPS` | `--skip STEPS`              | Comma-separated steps to leave out                                                                                                                                                                                                                                 |
-|            | `--prefix DIR`              | Config directory (default `~/.config/just-bashit`)                                                                                                                                                                                                                 |
-|            | `--key-name NAME`           | ssh key filename (default: this hostname)                                                                                                                                                                                                                          |
-|            | `--github-user NAME`        | sshd: authorize `github.com/NAME.keys`                                                                                                                                                                                                                             |
-|            | `--sshd-allow ADDRS`        | sshd: addresses the firewall admits to port 22                                                                                                                                                                                                                     |
-|            | `--os-upgrade-no-pass`      | Also let this user upgrade the OS packages with no password, and nothing else ([below](#passwordless-os-upgrades))                                                                                                                                                 |
-|            | `--template [PATH]`         | Write the bashrc template to PATH, or stdout                                                                                                                                                                                                                       |
-|            | `--template-profile [PATH]` | Write the profile template to PATH, or stdout                                                                                                                                                                                                                      |
+| Flag       | Long form                   | PowerShell    | Description                                                                                                                                                                                                                                                        |
+| ---------- | --------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `-h`       | `--help`                    | —             | Show help and exit                                                                                                                                                                                                                                                 |
+| `-n`       | `--dry-run`                 | `-DryRun`     | Print the plan; change nothing                                                                                                                                                                                                                                     |
+| `-v`       | `--verbose`                 | —             | Print extra detail                                                                                                                                                                                                                                                 |
+| `-y`       | `--yes`                     | `-Yes`        | Never prompt: the ssh key gets an empty passphrase (see the ssh warning above), and on Windows no UAC prompt is raised -- a step that needs admin runs directly in an admin shell or over the admin ssh channel, and is skipped otherwise ([sshd](#the-sshd-step)) |
+| `-s STEPS` | `--steps STEPS`             | `-Steps`      | Comma-separated steps to run                                                                                                                                                                                                                                       |
+| `-x STEPS` | `--skip STEPS`              | `-Skip`       | Comma-separated steps to leave out                                                                                                                                                                                                                                 |
+|            | `--prefix DIR`              | —             | Config directory (default `~/.config/just-bashit`)                                                                                                                                                                                                                 |
+|            | `--key-name NAME`           | `-KeyName`    | ssh key filename (default: this hostname)                                                                                                                                                                                                                          |
+|            | `--github-user NAME`        | `-GitHubUser` | sshd: authorize `github.com/NAME.keys`                                                                                                                                                                                                                             |
+|            | `--sshd-allow ADDRS`        | `-SshdAllow`  | sshd: addresses the firewall admits to port 22                                                                                                                                                                                                                     |
+|            | `--os-upgrade-no-pass`      | —             | Also let this user upgrade the OS packages with no password, and nothing else ([below](#passwordless-os-upgrades))                                                                                                                                                 |
+|            | `--template [PATH]`         | —             | Write the bashrc template to PATH, or stdout                                                                                                                                                                                                                       |
+|            | `--template-profile [PATH]` | —             | Write the profile template to PATH, or stdout                                                                                                                                                                                                                      |
 
 ### Passwordless OS upgrades
 
@@ -846,15 +846,15 @@ uses one of the Windows installers Anthropic's
     install does not update itself: run `winget upgrade Anthropic.ClaudeCode`,
     or set `CLAUDE_CODE_PACKAGE_MANAGER_AUTO_UPDATE=1` to have Claude Code
     run that upgrade for you.
-- **`install.ps1`**, through Windows PowerShell, when winget is absent or
+- **`install.ps1`**, run in a child of the same PowerShell, when winget is absent or
     its install fails. It leaves a self-updating install in `~/.local/bin`.
     It picks its build from `$env:PROCESSOR_ARCHITECTURE` alone, which reads
-    `AMD64` in a PowerShell started from an emulated x64 shell on ARM64. So
-    that one PowerShell is given the machine's architecture first, from the
+    `AMD64` in an emulated x64 PowerShell on ARM64. So the child that runs
+    it is given the machine's architecture first, from the
     registry check `windows-sshd.ps1` makes for the PowerShell MSI
     (`Get-MachineArch`).
 
-`jbx setup-system -n -s claude` prints the command it would run.
+`jbx setup-system -DryRun -Steps claude` prints the command it would run.
 
 ### The closing advice
 
@@ -867,17 +867,18 @@ open a new shell, or run: exec bash -l
 ```
 
 Run through the [`jbx` shell function](libraries/jbx-shell.md), it applies
-those changes to your shell instead. Run from PowerShell through
-[`get-jb.ps1`](just-runit.md#from-powershell-windows)'s functions, which
-export `JB_CALLER=pwsh`, none of the bash reasons apply: every `jbx` call
-there starts a fresh login bash. You are told to open a new PowerShell window
-only when an install put a directory on the Windows `PATH` that this window
-predates, and you get no advice at all otherwise (#179):
+those changes to your shell instead.
 
-```
-open a new PowerShell window: this one predates these PATH changes
-    (/c/Program Files/CMake/bin is on the Windows PATH, not this window's)
-```
+On native Windows (`setup-system.ps1`) there is no bash to reload. A tool
+that an install put on the Windows `Path` (git, gh, cmake and age through
+winget, `uv`, `claude` in winget's Links directory) is put on the PATH of
+the running script, and a `path DIR` line for it is appended to the reload
+marker. The native `jbx` function reads the marker when the script ends and
+puts each directory on `$env:PATH` of your PowerShell session, saying
+`jbx: applied to this session: PATH+=DIR` for each. So the tools work in the
+window you ran it from, and the run prints no "open a new window" advice.
+Run the script directly rather than through `jbx` and nothing sets the
+marker: open a new PowerShell window to see the new `Path`.
 
 ______________________________________________________________________
 
