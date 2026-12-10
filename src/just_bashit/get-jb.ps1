@@ -347,11 +347,20 @@ function Read-JbProfile {
         portable way to make a real OneDrive placeholder (#202).
     #>
     param([Parameter(Mandatory)][string]$Path)
-    $utf8 = New-Object System.Text.UTF8Encoding($false)
-    $reader = New-Object System.IO.StreamReader($Path, $utf8, $true)
+    # Strict UTF-8 (throw on a bad byte). A profile with no BOM that is not
+    # valid UTF-8 is ANSI, which Windows PowerShell 5.1's Set-Content
+    # writes; decoding it leniently would turn every accented character
+    # into U+FFFD and the rewrite would corrupt the user's own lines. It is
+    # read as Latin-1 instead, which maps every byte to one char and back,
+    # so what is not ours is written out byte for byte.
+    $strict = New-Object System.Text.UTF8Encoding($false, $true)
+    $reader = New-Object System.IO.StreamReader($Path, $strict, $true)
     try {
         $text = $reader.ReadToEnd()
-        [pscustomobject]@{ Text = $text; Encoding = $reader.CurrentEncoding }
+        return [pscustomobject]@{ Text = $text; Encoding = $reader.CurrentEncoding }
+    } catch [System.Text.DecoderFallbackException] {
+        $latin1 = [Text.Encoding]::GetEncoding(28591)
+        return [pscustomobject]@{ Text = $latin1.GetString([IO.File]::ReadAllBytes($Path)); Encoding = $latin1 }
     } finally { $reader.Dispose() }
 }
 
@@ -434,7 +443,14 @@ function Write-JbProfile {
             New-Item -ItemType Directory -Path $dir -Force | Out-Null
         }
     }
-    $lines = Merge-JbProfileBlock -Existing $existing -Body $Body
+    # A hand-edited profile (two blocks, a begin with no end) is refused
+    # like an unreadable one: reported, left alone, the rest of the install
+    # carried on, and the run failed at the end.
+    try {
+        $lines = Merge-JbProfileBlock -Existing $existing -Body $Body
+    } catch {
+        return "skipped $Path -- $($_.Exception.Message)"
+    }
     [IO.File]::WriteAllText($Path, (($lines -join $nl) + $nl), $enc)
 }
 
@@ -543,13 +559,13 @@ function Install-JustBashit {
                 'jbx setup-system -Steps folders')
         }
     }
+    $policy = $null
     if (Test-JbWindows) {
         # Advisory only, so it must never abort the install. Windows
         # PowerShell 5.1 started from pwsh 7 (as CI does) inherits a
         # PSModulePath that puts pwsh 7's modules first; Get-ExecutionPolicy
         # then autoloads pwsh 7's Microsoft.PowerShell.Security, which 5.1
         # refuses, and the command is "not found".
-        $policy = $null
         try { $policy = Get-ExecutionPolicy } catch { $policy = $null }
         if ($policy -eq 'Restricted' -or $policy -eq 'AllSigned' -or $policy -eq 'Undefined') {
             Write-Warning ("this PowerShell's execution policy ($policy) will not run " +
@@ -561,7 +577,21 @@ function Install-JustBashit {
     # -- prove it ---------------------------------------------------------------
     # just-runit, not jbx: the subcommands (--version, cache, ...) are the
     # just-runit name's alone, and this proves the second function too.
-    just-runit --version
+    # Under a policy that blocks scripts the session cannot load the runner
+    # at all and the call throws; the warning above already said why, and
+    # the install is otherwise complete, so say so rather than end on a raw
+    # PSSecurityException.
+    $blocked = $policy -eq 'Restricted' -or $policy -eq 'AllSigned' -or $policy -eq 'Undefined'
+    $global:LASTEXITCODE = 0
+    try {
+        just-runit --version
+    } catch {
+        if (-not $blocked) { throw }
+        Write-Warning ("installed, but this session's execution policy ($policy) " +
+            'blocks the runner, so jbx was not tried. Run: ' +
+            'Set-ExecutionPolicy -Scope CurrentUser RemoteSigned   then open a new window.')
+        $global:LASTEXITCODE = 0
+    }
     if ($LASTEXITCODE -ne 0) {
         throw "get-jb.ps1: just-runit.ps1 was installed but did not run (exit $LASTEXITCODE)."
     }

@@ -127,8 +127,10 @@ Get-Greeting
 '@
 $r = Invoke-Jbx main
 Check 'a sibling the script names is fetched beside it and works' ($r.Out -match 'hello from lib' -and $r.Code -eq 0)
-Check 'both files are in the cache directory' (
-    (Test-Path (Join-Path $cache 'main.ps1')) -and (Test-Path (Join-Path $cache 'lib.ps1')))
+# One directory per origin keeps a script and its siblings together.
+$mainFile = Get-ChildItem -LiteralPath $cache -Recurse -Filter main.ps1 | Select-Object -First 1
+Check 'both files are in the same cache directory' (
+    $mainFile -and (Test-Path (Join-Path $mainFile.DirectoryName 'lib.ps1')))
 
 Write-TestScript 'orphan.ps1' @'
 . (Join-Path $PSScriptRoot 'not-served.ps1')
@@ -184,6 +186,30 @@ Check 'cache clear removes the cache directory' (
 $r = Invoke-Jbx cache nonsense
 Check 'cache with an unknown subcommand is an error' ($r.Code -eq 1 -and $r.Out -match 'unknown cache command')
 
+# The cache is keyed by where a file came from, not by its name alone: a
+# script from another base must never be served as (or replace) the
+# mirror's file of the same name, in either direction, and its siblings
+# likewise.
+"cache keyed by origin"
+$other = Join-Path $root 'other'
+New-Item -ItemType Directory -Path $other -Force | Out-Null
+Set-Content -LiteralPath (Join-Path $ns 'same.ps1') -Value '"from the mirror"'
+Set-Content -LiteralPath (Join-Path $other 'same.ps1') -Value '"from the other place"'
+$a = Get-JbCachedFile -Base $other -Name 'same.ps1'
+$b = Get-JbCachedFile -Base $ns -Name 'same.ps1'
+Check 'the same name from two bases is two cache files' ($a -ne $b)
+Check '... the other place first does not shadow the mirror' ((Get-Content -Raw $b) -match 'from the mirror')
+Check '... and the mirror does not shadow the other place' ((Get-Content -Raw $a) -match 'from the other place')
+$a2 = Get-JbCachedFile -Base $other -Name 'same.ps1'
+Check '... a second request for the same base is the same file' ($a -eq $a2)
+
+$threw = ''
+foreach ($bad in 'https://h/a/..\..\evil.ps1', 'https://h/x.ps1?v=1', 'https://h/x.ps1#f') {
+    try { Resolve-JbSpec -Spec $bad | Out-Null } catch { $threw += '1' }
+}
+Check 'a URL whose last part is not a plain name is refused (traversal, query, fragment)' ($threw -eq '111')
+$ok = Resolve-JbSpec -Spec 'https://h/dir/tool.ps1'
+Check 'a plain URL still resolves to its base and name' ($ok.Name -eq 'tool.ps1' -and $ok.Base -eq 'https://h/dir')
 Remove-Item -Recurse -Force $root
 Remove-Item Env:JB_JBS_BASE, Env:JB_CACHE_DIR
 "`n$pass passed, $fail failed"

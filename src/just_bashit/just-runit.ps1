@@ -144,7 +144,17 @@ function Get-JbCachedFile {
         [Parameter(Mandatory)][string]$Name,
         [bool]$Refresh = $false
     )
-    $dest = Join-Path (Get-JbCacheDir) $Name
+    # Keyed by WHERE it came from as well as its name: a URL's tool.ps1 and
+    # the mirror's tool.ps1 are different files, and a URL script's
+    # toml.ps1 must never stand in for the trusted copy. One directory per
+    # base keeps a script and its siblings together, which is where it
+    # looks for them ($PSScriptRoot).
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        $hash = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($Base))
+    } finally { $sha.Dispose() }
+    $key = ([BitConverter]::ToString($hash).Replace('-', '')).Substring(0, 16).ToLowerInvariant()
+    $dest = Join-Path (Join-Path (Get-JbCacheDir) $key) $Name
     $fresh = $false
     if (Test-Path -LiteralPath $dest) {
         $age = ((Get-Date) - (Get-Item -LiteralPath $dest).LastWriteTime).TotalSeconds
@@ -239,6 +249,9 @@ function Resolve-JbSpec {
     param([Parameter(Mandatory)][string]$Spec)
     if ($Spec -match '^https?://') {
         $leaf = ($Spec -split '/')[-1]
+        if ($leaf -notmatch '^[A-Za-z0-9._-]+$') {
+            throw "just-runit: '$leaf' is not a script name (no path separators, query or fragment)"
+        }
         if ($leaf -notmatch '\.ps1$') {
             throw "just-runit: $Spec is not a PowerShell script (.ps1). On native Windows just-runit runs PowerShell scripts; for bash scripts use WSL."
         }

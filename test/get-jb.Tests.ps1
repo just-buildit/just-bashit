@@ -91,6 +91,27 @@ Check 'any other read failure is named generically, file untouched' (
     $r.Warn -match 'could not be read \(boom\)' -and $r.Warn -notmatch 'OneDrive' -and
     (Get-Content -LiteralPath $r.A -Raw).Trim() -eq 'keep me')
 
+. $GetJb   # restore the real Read-JbProfile the unreadable tests replaced
+# A profile with no BOM that is not valid UTF-8 is ANSI (5.1's Set-Content
+# default). Its own lines must come back byte for byte, not as U+FFFD.
+$ansi = Join-Path $root 'ansi.ps1'
+$bytes = [byte[]](0x23, 0x20, 0x63, 0x61, 0x66, 0xE9, 0x0D, 0x0A)   # "# caf" + 0xE9, Latin-1
+[IO.File]::WriteAllBytes($ansi, $bytes)
+$why = Write-JbProfile -Path $ansi -Body @('x')
+$after = [IO.File]::ReadAllBytes($ansi)
+Check 'an ANSI profile is written, not refused' (-not $why)
+Check '... and its own bytes survive (no U+FFFD)' (
+    ($after[0..7] -join ',') -eq ($bytes -join ',') -and -not (($after -join ',') -match '239,191,189'))
+
+# A begin marker with no end is a hand edit: reported and skipped like an
+# unreadable profile, not thrown out of the run before the others are written.
+$broken = Join-Path $root 'broken.ps1'; $fine = Join-Path $root 'fine.ps1'
+Set-Content -LiteralPath $broken -Value @('keep', '# >>> just-bashit get-jb.ps1 >>>', 'orphan')
+Remove-Item $fine -ErrorAction SilentlyContinue
+$skippedAll = @(Write-JbProfileAll -Path $broken, $fine -Body @('x') 3>$null 6>$null)
+Check 'a begin with no end: that profile is skipped and returned' ($skippedAll -contains $broken)
+Check '... left untouched' ((Get-Content -LiteralPath $broken) -join '|' -eq 'keep|# >>> just-bashit get-jb.ps1 >>>|orphan')
+Check '... and the other profile is still written' ((Test-Path $fine) -and (Get-Content -Raw $fine) -match '>>> just-bashit')
 $block = Get-JbProfileBlock -Runner "C:\it's here\just-runit.ps1"
 $parseErrors = $null
 [void][Management.Automation.Language.Parser]::ParseInput(($block -join "`n"), [ref]$null, [ref]$parseErrors)
