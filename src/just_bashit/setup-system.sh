@@ -65,7 +65,8 @@ read -r -d '' HELP <<-'EOF' || true
 	          bootstrap.toml in the current directory (delegates to
 	          install-deps).
 	  gh      Install the GitHub CLI from its release on GitHub, pinned and
-	          checksum-verified, into ~/.local/bin, when no gh is on PATH.
+	          SHA-256-verified against a digest pinned in this script, into
+	          ~/.local/bin, when no gh is on PATH.
 	          Native Windows gets gh from winget in deps instead.
 	  certs   WSL only, and only when asked for (-s certs): install
 	          Windows' trusted root certificates into the distro trust
@@ -700,12 +701,18 @@ _baseline_sections() {
 # 26.04) and differ by name and by build. The release archive is the same
 # bytes on every box.
 #
-# _GH_VER is pinned, like _PS_VER, and bumped on purpose. The archive is
-# checked against the release's own checksum file before anything is
-# unpacked. It goes to ~/.local/bin, which needs no sudo.
+# _GH_VER is pinned, like _PS_VER, and bumped on purpose, and so is the
+# SHA-256 of each archive (_gh_pinned_sha256, below): the digest of the
+# downloaded archive must equal the one written here before anything is
+# unpacked. Nothing is fetched to compare against, so a release that is
+# replaced upstream, or a download that is tampered with, is refused rather
+# than trusted. Bumping _GH_VER means replacing all four digests from the
+# new release's gh_<version>_checksums.txt. It goes to ~/.local/bin, which
+# needs no sudo.
 #
 # JB_GH_DIR and JB_GH_BASE let the suite point the install at a scratch
-# directory and at fixtures.
+# directory and at fixtures; JB_GH_SHA256 replaces the pinned digest, for
+# the suite's fixture archive only.
 # ---------------------------------------------------------------------------
 _GH_VER="2.106.1"
 _GH_BASE="${JB_GH_BASE:-https://github.com/cli/cli/releases/download}"
@@ -733,6 +740,24 @@ _gh_asset() {
 	fi
 }
 
+# _gh_pinned_sha256 ARCHIVE -- the digest this script pins for ARCHIVE, one
+# per (os, arch) archive of _GH_VER, or return 1 for an archive it does not
+# know. Copied from the release's gh_<version>_checksums.txt when _GH_VER is
+# bumped.
+_gh_pinned_sha256() {
+	if [[ -n ${JB_GH_SHA256:-} ]]; then
+		printf '%s\n' "${JB_GH_SHA256}"
+		return 0
+	fi
+	case "$1" in
+	"gh_${_GH_VER}_linux_amd64.tar.gz") printf '%s\n' 1bbab1a7006c882dcfb729ea48dd592958b0a681b38da26692018f941955266d ;;
+	"gh_${_GH_VER}_linux_arm64.tar.gz") printf '%s\n' b661012cb007e5bb27ddc95946c1a4280d266f93af0c99cae7623b7480b72024 ;;
+	"gh_${_GH_VER}_macOS_amd64.zip") printf '%s\n' 58e9120d5a62718d5e9f467478e58177fe27a5764c421181742bcd10d961a5ba ;;
+	"gh_${_GH_VER}_macOS_arm64.zip") printf '%s\n' 629e8b6ea3d0e915091e65ef6477515c839885eba7c188383dc8773702c746d1 ;;
+	*) return 1 ;;
+	esac
+}
+
 # _sha256 FILE -- the hex digest, from whichever tool this machine has.
 _sha256() {
 	if _have sha256sum; then
@@ -744,7 +769,7 @@ _sha256() {
 
 # _gh_install_binary -- download, verify and install gh. Returns 1 on any
 # failure, with nothing left installed: the archive is only unpacked once its
-# digest matches the release's.
+# digest matches the one pinned in _gh_pinned_sha256.
 _gh_install_binary() {
 	local archive inner base tmp want got fetch
 	if ! archive="$(_gh_asset)"; then
@@ -766,18 +791,16 @@ _gh_install_binary() {
 	fetch=(curl -sSL --fail "${_CURL_RETRY_OPTS[@]}" --connect-timeout 30
 		"${_CURL_TLS[@]+"${_CURL_TLS[@]}"}")
 	_info "installing gh ${_GH_VER} (${_UNAME_S}/${_UNAME_M}) from ${base}"
-	if ! "${fetch[@]}" -o "${tmp}/${archive}" "${base}/${archive}" ||
-		! "${fetch[@]}" -o "${tmp}/checksums.txt" \
-			"${base}/gh_${_GH_VER}_checksums.txt"; then
+	if ! "${fetch[@]}" -o "${tmp}/${archive}" "${base}/${archive}"; then
 		_warn "could not download gh ${_GH_VER} from ${base}"
 		rm -rf "${tmp}"
 		return 1
 	fi
 
-	want="$(awk -v f="${archive}" '$2 == f {print $1}' "${tmp}/checksums.txt")"
+	want="$(_gh_pinned_sha256 "${archive}")" || want=""
 	got="$(_sha256 "${tmp}/${archive}")"
 	if [[ -z ${want} || ${want} != "${got}" ]]; then
-		_warn "gh ${archive} does not match the release checksum (want '${want:-none}', got ${got})"
+		_warn "gh ${archive} does not match the pinned SHA-256 (want '${want:-none}', got ${got})"
 		rm -rf "${tmp}"
 		return 1
 	fi
@@ -820,6 +843,7 @@ step_gh() {
 	fi
 	if [[ ${DRY_RUN} -eq 1 ]]; then
 		_gh_install_binary
+		_result "gh:      ok (dry run: would install ${_GH_VER} to ${_GH_DIR})"
 		return 0
 	fi
 	if _gh_install_binary; then
@@ -1927,6 +1951,13 @@ _ssh_gh_register() {
 	if ! gh ssh-key list >/dev/null 2>&1; then
 		_info "adding the admin:public_key scope (one-time code in your browser)"
 		gh auth refresh -h github.com -s admin:public_key || return 1
+		# The list could not be read before the scope was added, so the
+		# check above saw nothing: ask again, or a key GitHub already has
+		# is reported as needing a hand-add.
+		if grep -qF -- "${blob}" <<<"$(gh ssh-key list 2>/dev/null)"; then
+			_info "GitHub already has ${key}.pub"
+			return 0
+		fi
 	fi
 	gh ssh-key add "${key}.pub" --title "${title}" || return 1
 	_info "added ${key}.pub to GitHub as '${title}'"
