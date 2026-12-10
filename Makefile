@@ -46,10 +46,14 @@ TREE_UNCHANGED = bash scripts/tree_unchanged.sh
 # A file tagged `# bats file_tags=lint` tests a gate that needs what only the
 # lint job has (python3, for canonical's vendored scripts/pipefail-readers.py),
 # so the suite leaves it out: the portability matrix -- debian, arch, alpine,
-# windows/ucrt64 -- runs `make test` in images that deliberately have no
+# windows/git-bash -- runs `make test` in images that deliberately have no
 # python3, to test python-free behaviour. Those files run in `make lint`
 # instead, through `test-lint-gates` below, which fails when it runs none.
-BATS_SUITE = --filter-tags '!lint' test
+# The suite is named by an absolute POSIX path, not `test`. A native Windows
+# make (the winget build CI uses) rewrites PWD to C:/..., and bats resolves a
+# relative argument from PWD, so the gather step died on `C:/.../common-setup`.
+# `pwd -P` is /c/... under Git Bash and the same path everywhere else.
+BATS_SUITE = --filter-tags '!lint' $(shell pwd -P)/test
 BATS_ARGS ?= $(BATS_SUITE)
 
 define TEST_CMD

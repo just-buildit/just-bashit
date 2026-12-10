@@ -148,7 +148,7 @@ jobs:
         run: make test
 
   test-windows:
-    name: test (windows/ucrt64)
+    name: test (windows/git-bash)
     needs: changes
     if: needs.changes.outputs.src == 'true' && needs.changes.outputs.code != 'false'
     runs-on: windows-latest
@@ -157,11 +157,12 @@ jobs:
     timeout-minutes: 45
     defaults:
       run:
-        shell: msys2 {0}
+        # Git for Windows' bash, a native Windows process: no MSYS2 install,
+        # no UCRT64 prefix, so what runs here is what a Windows user has.
+        shell: bash
     steps:
-      # Checkout comes first here, unlike every other job: the package list
-      # below is read out of the repo. The windows runner ships git and Git
-      # Bash, so neither this step nor the next needs MSYS2 to exist yet.
+      # Checkout comes first: the Windows runner ships git and Git Bash, so
+      # nothing before it is needed.
       - uses: actions/checkout@v7
         with:
           submodules: recursive
@@ -170,9 +171,8 @@ jobs:
       # runs it: through `iex`, from pwsh 7 and from Windows PowerShell 5.1,
       # against the runner's preinstalled Git for Windows. So this proves
       # the present-Git path; installing Git.Git with winget is covered by
-      # the bats suite's stub only. Before MSYS2 on purpose: nothing here
-      # may lean on it. get-jb.sh comes from this checkout; the just-runit
-      # it downloads is the published one.
+      # the bats suite's stub only. get-jb.sh comes from this checkout; the
+      # just-runit it downloads is the published one.
       - name: get-jb.ps1 (pwsh 7)
         shell: pwsh
         run: pwsh -NoProfile -File test/get-jb-ps1.windows.ps1
@@ -192,36 +192,37 @@ jobs:
         shell: pwsh
         run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File test/windows-folders.windows.ps1
 
-      # setup-msys2 takes its packages as an action input, which is evaluated
-      # before any step of its own could read a file — so this is the one job
-      # that cannot simply run install-deps.sh after checkout. Lifting the
-      # list out of bootstrap.toml with this repo's own toml reader keeps it
-      # single-sourced anyway; writing it a second time in YAML is what let
-      # the other distro lists drift.
-      - name: Read [dev.msys2] from bootstrap.toml
-        id: deps
-        shell: bash
+      # The runner has no make and no age. Both come from winget, pinned to
+      # the IDs that setup-system and the suite name: the job's own GNU make
+      # (ezwinports) and age (FiloSottile). winget installs them into its
+      # package folders, which are not on PATH for steps already running, so
+      # each executable is found there and its folder added to GITHUB_PATH,
+      # which the following steps do read. A missing tool fails here, not as
+      # a skipped test later.
+      - name: Install make and age (winget)
+        shell: pwsh
         run: |
-          source src/just_bashit/toml.sh
-          pkgs=$(toml_get_packages dev msys2 <bootstrap.toml | tr '\n' ' ')
-          [ -n "${pkgs% }" ] || { echo "no [dev.msys2] packages found" >&2; exit 1; }
-          echo "packages=${pkgs% }" >> "$GITHUB_OUTPUT"
-
-      - uses: msys2/setup-msys2@v2
-        with:
-          msystem: UCRT64
-          update: true
-          install: ${{ steps.deps.outputs.packages }}
+          $ErrorActionPreference = 'Stop'
+          $flags = @('--silent', '--exact', '--accept-package-agreements', '--accept-source-agreements')
+          winget install --id ezwinports.make @flags
+          winget install --id FiloSottile.age @flags
+          $root = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Packages'
+          foreach ($exe in 'make.exe', 'age.exe') {
+            $hit = Get-ChildItem -Path $root -Recurse -Filter $exe -File |
+              Select-Object -First 1
+            if (-not $hit) { throw "$exe not found under $root after winget install" }
+            Add-Content -Path $env:GITHUB_PATH -Value $hit.DirectoryName
+          }
 
       # The .ps1 tests need pwsh, and this is the one platform those scripts
-      # run on. windows-latest ships PowerShell 7, but MSYS2's minimal PATH
-      # leaves its directory out, so every one of them skipped here (#70).
-      # Required rather than hoped for: if an image drops it, this fails
-      # instead of quietly skipping again.
+      # run on. Required rather than hoped for: if an image drops it, this
+      # fails instead of quietly skipping (#70).
       - name: Run tests
         run: |
           export PATH="${PATH}:/c/Program Files/PowerShell/7"
-          command -v pwsh >/dev/null || { echo "pwsh not found on the windows runner" >&2; exit 1; }
+          for tool in make age gpg ssh diff curl pwsh; do
+            command -v "$tool" >/dev/null || { echo "$tool not on the windows runner's PATH" >&2; exit 1; }
+          done
           pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'
           make test
 
