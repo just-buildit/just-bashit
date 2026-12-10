@@ -70,6 +70,12 @@ filename = "src/just_bashit/just-runit"
 search = "_VERSION=\"{current_version}\""
 replace = "_VERSION=\"{new_version}\""
 
+# The native-Windows runner prints its own version; same rule as above.
+[[tool.bumpversion.files]]
+filename = "src/just_bashit/just-runit.ps1"
+search = "$script:RunitVersion = '{current_version}'"
+replace = "$script:RunitVersion = '{new_version}'"
+
 # Renamed from jb.toml in the same change that renamed the file itself, but
 # this entry was missed -- so `bump-version` died with FileNotFoundError and
 # the release path stayed broken until the next release was attempted.
