@@ -47,8 +47,14 @@
     service, drop the Path line, skip the broadcast) and the check named
     above goes red. The sabotage runs are in the PR that added this file.
 
-    Everything it changes is put back, pass or fail. What a hosted runner
-    cannot do is named in the PR: a UAC prompt cannot be clicked, so the
+    The service, config, authorized keys, login-shell value, firewall rules,
+    scheduled tasks, User Path and winget's uv are put back, pass or fail.
+    NOT undone, because the runner is disposable: the OpenSSH.Server Windows
+    capability when this run installed it, an sshd_config written when none
+    existed before (sshd writes its default on first start), and the
+    %ProgramData%\ssh ACL changes windows-sshd.ps1 makes (its icacls
+    inheritance strip). Do not run this on a machine you care about. What a
+    hosted runner cannot do is named in the PR: a UAC prompt cannot be clicked, so the
     unelevated-to-elevated hop in setup-system's sshd step stays covered by
     its dry-run test only.
 #>
@@ -157,6 +163,8 @@ try {
     $authFile = if ($isAdmin) { $adminKeys } else { $userKeys }
     Check "the key is in the authorized-keys file sshd reads ($authFile)" (
         (Test-Path -LiteralPath $authFile) -and ((Get-Content -LiteralPath $authFile -Raw) -match [regex]::Escape($blob)))
+    Check 'the rescope task and the WSL firewall rule were registered' (
+        [bool](Get-ScheduledTask -TaskPath '\just-bashit\' -TaskName 'jb-sshd-wsl-rescope' -ErrorAction SilentlyContinue))
     Check 'the login shell is pwsh.exe' (
         (Get-ItemProperty -LiteralPath $regShellKey).DefaultShell -like '*\PowerShell\7\pwsh.exe')
 
@@ -166,10 +174,14 @@ try {
         ForEach-Object { "$_" }
     Check "a login with the key works ($($login -join ' | '))" ($login -match 'jb-real-login-ok')
 
-    $pw = & (Join-Path $sshBin 'ssh.exe') @sshArgs -o PubkeyAuthentication=no -o PreferredAuthentications=password `
+    # Ask the SERVER what it offers. BatchMode alone would fail this login
+    # whatever the config says (it forbids the password prompt), so the
+    # assertion is on the list sshd sends back: publickey yes, password no.
+    $pw = & (Join-Path $sshBin 'ssh.exe') -v @sshArgs -o PubkeyAuthentication=no -o PreferredAuthentications=password `
         "$env:USERNAME@127.0.0.1" 'echo should-not-run' 2>&1 | ForEach-Object { "$_" }
-    Check "a password-only login is refused ($($pw -join ' | '))" (
-        ($LASTEXITCODE -ne 0) -and -not ($pw -match 'should-not-run'))
+    $offered = @($pw | Where-Object { $_ -match 'Authentications that can continue:' }) -join ' '
+    Check "the server offers publickey and not password ($offered)" (
+        ($offered -match 'publickey') -and ($offered -notmatch 'password') -and -not ($pw -match 'should-not-run'))
 } finally {
     # Everything the script made, undone, whatever failed above.
     Stop-Service sshd -Force -ErrorAction SilentlyContinue
@@ -197,8 +209,14 @@ if (-not $svcRun0) {
 Check 'after removal the key is gone from the authorized-keys files' (
     -not ((Test-Path -LiteralPath $adminKeys) -and ((Get-Content -LiteralPath $adminKeys -Raw) -match [regex]::Escape($blob))) -and
     -not ((Test-Path -LiteralPath $userKeys) -and ((Get-Content -LiteralPath $userKeys -Raw) -match [regex]::Escape($blob))))
+foreach ($t in 'jb-sshd-wsl-rescope', 'jb-sshd-key-refresh', 'jb-wsl-keepalive') {
+    Check "after removal the $t task is gone" (
+        -not (Get-ScheduledTask -TaskPath '\just-bashit\' -TaskName $t -ErrorAction SilentlyContinue))
+}
 Check 'after removal no just-bashit scheduled task is left' (
     -not (Get-ScheduledTask -TaskPath '\just-bashit\' -ErrorAction SilentlyContinue))
+Check 'after removal the jb-sshd-wsl firewall rule is gone' (
+    $wslRule0 -or -not (Get-NetFirewallRule -Name 'jb-sshd-wsl' -ErrorAction SilentlyContinue))
 
 # ===========================================================================
 # 2. setup-system.ps1: real winget, and the registry Path diff
@@ -207,6 +225,7 @@ Check 'after removal no just-bashit scheduled task is left' (
 $links = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Links'
 $userPath0 = Get-RegPath $UserEnvKey
 $winget = (Get-Command winget -ErrorAction SilentlyContinue).Source
+$env0 = $env:PATH
 Check 'winget is on this machine' ([bool]$winget)
 if ($winget) {
     try {
@@ -217,7 +236,6 @@ if ($winget) {
         Write-RegPath $UserEnvKey ([pscustomobject]@{ Has = $true; Raw = ($kept -join ';'); Kind = $userPath0.Kind })
 
         $marker = Join-Path $Work 'reload-marker'
-        $env0 = $env:PATH
         $env:PATH = (($env:PATH -split ';') | Where-Object { $_ -and $_.TrimEnd('\') -ne $links.TrimEnd('\') }) -join ';'
         Check 'before: uv is not on this PATH' (-not (Get-Command uv -ErrorAction SilentlyContinue))
         # The marker is the child's to write: JB_RELOAD_MARKER in ITS env.
@@ -319,6 +337,7 @@ $userBefore = Get-RegPath $UserEnvKey
 $listener = [JbEnvListener]::new()
 try {
     $listener.Start()
+    [JbEnvListener]::Count = 0
     $r1 = & $Pwsh -NoProfile -File (Join-Path $Src 'update-path.ps1') -Dir $dir 2>&1 | ForEach-Object { "$_" }
     $c1 = $LASTEXITCODE
     $r1 | ForEach-Object { "    | $_" }
@@ -326,13 +345,14 @@ try {
     $entries = ([Environment]::GetEnvironmentVariable('Path', 'User') -split ';') | ForEach-Object { $_.TrimEnd('\') }
     Check 'the directory is on the User Path in the registry, once' (@($entries | Where-Object { $_ -eq $dir }).Count -eq 1)
     Start-Sleep -Milliseconds 500
-    Check "a window received the WM_SETTINGCHANGE 'Environment' broadcast ($([JbEnvListener]::Count))" ([JbEnvListener]::Count -ge 1)
+    Check "a window received exactly one WM_SETTINGCHANGE 'Environment' broadcast ($([JbEnvListener]::Count))" (
+        [JbEnvListener]::Count -eq 1)
 
-    $n = [JbEnvListener]::Count
     $r2 = & $Pwsh -NoProfile -File (Join-Path $Src 'update-path.ps1') -Dir $dir 2>&1 | ForEach-Object { "$_" }
+    Start-Sleep -Milliseconds 500
     $entries2 = ([Environment]::GetEnvironmentVariable('Path', 'User') -split ';') | ForEach-Object { $_.TrimEnd('\') }
     Check 'a second run changes nothing and broadcasts nothing' (
-        (@($entries2 | Where-Object { $_ -eq $dir }).Count -eq 1) -and ([JbEnvListener]::Count -eq $n) -and ($r2 -match 'already has'))
+        (@($entries2 | Where-Object { $_ -eq $dir }).Count -eq 1) -and ([JbEnvListener]::Count -eq 1) -and ($r2 -match 'already has'))
 } finally {
     $listener.Stop()
     Write-RegPath $UserEnvKey $userBefore
