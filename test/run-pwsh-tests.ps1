@@ -35,7 +35,15 @@ $Editions = [ordered]@{
     'windows-folders.windows.ps1' = 'both'
     'install-deps.Tests.ps1'     = '7'
     'setup-system.Tests.ps1'     = '7'
+    'windows-real.windows.ps1'   = '7'
 }
+
+# Tests that change the machine (a service, the real registry Path, winget):
+# each runs only with its variable set to 1, which the CI job does on its
+# disposable runner. Without it a local run says SKIPPED and does not count
+# the test as run; ON CI (GITHUB_ACTIONS=true) a missing variable FAILS the
+# run, so the job cannot go green by skipping the real runs.
+$Gated = @{ 'windows-real.windows.ps1' = 'JB_REAL_WINDOWS_RUNS' }
 
 $dir = $PSScriptRoot
 $onDisk = @(Get-ChildItem -LiteralPath $dir -File |
@@ -67,6 +75,14 @@ $failed = @()
 $ran = 0
 foreach ($n in $Editions.Keys) {
     $file = Join-Path $dir $n
+    if ($Gated.ContainsKey($n) -and [Environment]::GetEnvironmentVariable($Gated[$n]) -ne '1') {
+        if ($env:GITHUB_ACTIONS -eq 'true') {
+            $failed += "$n`: $($Gated[$n]) is not 1 on CI; the real runs must not be skipped there"
+        } else {
+            [Console]::Out.WriteLine("SKIPPED $n (set $($Gated[$n])=1 on an elevated, disposable machine to run it)")
+        }
+        continue
+    }
     $runs = @()
     if ($Edition -in 'all', '7') { $runs += , @('pwsh 7', $pwsh7, @('-NoProfile', '-File', $file)) }
     if ($Editions[$n] -eq 'both' -and $Edition -in 'all', '5.1') {

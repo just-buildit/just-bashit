@@ -168,7 +168,13 @@ jobs:
         with:
           submodules: recursive
 
+      # JB_REAL_WINDOWS_RUNS=1: this runner is elevated and disposable, so the
+      # real windows-sshd / winget / registry Path / broadcast runs execute
+      # here (test/windows-real.windows.ps1). The runner fails this job if the
+      # variable is missing, so they cannot be skipped into a green.
       - name: Native PowerShell tests (pwsh 7 and Windows PowerShell 5.1)
+        env:
+          JB_REAL_WINDOWS_RUNS: '1'
         run: pwsh -NoProfile -File test/run-pwsh-tests.ps1
 
   coverage:
