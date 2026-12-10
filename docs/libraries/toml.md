@@ -161,9 +161,9 @@ Options:
 
 Arguments:
   PM ...  Optional list of package manager names to recognise.
-          Defaults to: apt pacman brew dnf zypper apk msys2.
+          Defaults to: apt pacman brew dnf zypper apk.
 ```
 
 ### Supported package managers (default)
 
-`apt`, `pacman`, `brew`, `dnf`, `zypper`, `apk`, `msys2`
+`apt`, `pacman`, `brew`, `dnf`, `zypper`, `apk`

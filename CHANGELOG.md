@@ -18,6 +18,17 @@
     or under `--yes`, it prints the command as before and does not open a
     browser.
 
+- **The docs lead with three operating systems, and no longer describe
+    MSYS2.** The README, the home page, Getting Started and `setup-system`
+    give Windows (native PowerShell, no bash), Linux and macOS each an
+    install path, with the macOS verification status in
+    [#272](https://github.com/just-buildit/just-bashit/issues/272). Every
+    mention of MSYS2, UCRT64, MinGW, Git Bash and Cygwin is gone from the
+    docs, the README and the site config; the `msys2` section of
+    `install-deps` is no longer documented (it is still read until the bash
+    MSYS2 branches are removed). A lint check
+    (`test/msys2-ratchet.bats`) holds the docs at zero.
+
 ## [0.15.0] - 2026-11-18
 
 ### Added

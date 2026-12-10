@@ -111,7 +111,6 @@ requires — `test`, `ci`, `docs`, etc.
 | `dnf`       | dnf             | Fedora, RHEL, Rocky, Alma |
 | `zypper`    | zypper          | openSUSE                  |
 | `apk`       | apk             | Alpine                    |
-| `msys2`     | pacman (UCRT64) | Windows / MSYS2           |
 | `winget`    | winget          | Windows, natively         |
 
 Both multiline and inline array syntax are supported:
@@ -451,10 +450,10 @@ ______________________________________________________________________
 
 ## Windows
 
-Windows has two sections, because it has two package managers that answer
-different questions. `msys2` provides the UCRT64 toolchain a project is built
-*with*; `winget` provides the software a machine is set *up* with — Python,
-Git, the GitHub CLI.
+Windows has one section, `winget`: the software a machine is set *up* with —
+Python, Git, the GitHub CLI, and the Visual Studio Build Tools with clang-cl
+a project is built with. On native Windows it is read by
+[`install-deps.ps1`](#install-depsps1-native-powershell-no-bash), with no bash.
 
 ### `winget` — installs, natively
 
@@ -580,9 +579,8 @@ That log carries no percentage, so none is shown. When neither can be read
     reports a configured proxy rather than passing a flag that would fail
     on a stock machine.
 
-The executable is found as `winget` first and `winget.exe` second: MSYS2,
-Cygwin and Git Bash resolve the bare name because the Windows loader appends
-`PATHEXT`, while a WSL `PATH` lookup has no `PATHEXT` and needs the full one.
+The executable is found as `winget` first and `winget.exe` second: a WSL
+`PATH` lookup has no `PATHEXT` and needs the full name.
 
 ### `install-deps.ps1` — native PowerShell, no bash
 
@@ -617,38 +615,6 @@ prompt. Exit status: `0` done, `1` a package failed, `2` the file has no
 winget packages (a repo that declares only Linux tables: not a failure for
 `setup-system`, which treats `0` and `2` alike).
 
-### `msys2` — prints, never runs
-
-`msys2` sections are never executed — the script always prints the equivalent
-`pacman` command for you to run manually in a UCRT64 shell:
-
-```toml
-[runtime.msys2]
-packages = [
-    "mingw-w64-ucrt-x86_64-zeromq",
-    "mingw-w64-ucrt-x86_64-fftw",
-]
-```
-
-```bash
-install-deps.sh deps.toml
-# Windows/MSYS2: open a UCRT64 shell and run:
-#   pacman -S mingw-w64-ucrt-x86_64-zeromq mingw-w64-ucrt-x86_64-fftw
-```
-
-!!! warning "Use the UCRT64 shell, not MSYS"
-
-    The MSYS POSIX compiler and the UCRT64 native compiler have incompatible
-    headers. Always launch from the **UCRT64** shortcut so `/ucrt64/bin`
-    is first on `PATH`.
-
-### Which one is detected
-
-`pacman` decides. MSYS2 and Git Bash report the same `uname`, so `uname`
-alone cannot tell them apart. MSYS2 has `pacman` and keeps `msys2`; Git Bash
-has no `pacman` at all and — until now — was handed a `pacman` line it had no
-way to run, so it gets `winget`. Either way `--section` overrides.
-
 ______________________________________________________________________
 
 ## Platform detection
@@ -656,16 +622,14 @@ ______________________________________________________________________
 The package manager is inferred from `/etc/os-release` on Linux and
 `uname -s` elsewhere. The mapping:
 
-| `ID` / `ID_LIKE` contains                         | Section  |
-| ------------------------------------------------- | -------- |
-| `debian`, `ubuntu`                                | `apt`    |
-| `arch`, `cachyos`, `manjaro`                      | `pacman` |
-| `fedora`, `rhel`, `centos`, `rocky`, `alma`       | `dnf`    |
-| `suse`                                            | `zypper` |
-| `alpine`                                          | `apk`    |
-| Darwin (`uname`)                                  | `brew`   |
-| MINGW / MSYS / CYGWIN (`uname`), `pacman` present | `msys2`  |
-| MINGW / MSYS / CYGWIN (`uname`), no `pacman`      | `winget` |
+| `ID` / `ID_LIKE` contains                   | Section  |
+| ------------------------------------------- | -------- |
+| `debian`, `ubuntu`                          | `apt`    |
+| `arch`, `cachyos`, `manjaro`                | `pacman` |
+| `fedora`, `rhel`, `centos`, `rocky`, `alma` | `dnf`    |
+| `suse`                                      | `zypper` |
+| `alpine`                                    | `apk`    |
+| Darwin (`uname`)                            | `brew`   |
 
 If detection fails, use `--section` to specify the package manager explicitly.
 

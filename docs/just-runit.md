@@ -70,11 +70,11 @@ Puts `~/.local/bin` on `PATH` for good, in every shell you have: where jbx
 lives, and where tools such as just-makeit's `jm`, uv and pipx link their
 commands. Installers that put a command there point you at it.
 
-| Shell   | Written to                                                                                                |
-| ------- | --------------------------------------------------------------------------------------------------------- |
-| bash    | `~/.bashrc`                                                                                               |
-| zsh     | `~/.zshrc`, when zsh is installed or the file exists, and always on macOS                                 |
-| Windows | your user `Path` in the registry (from Git Bash or MSYS2; native PowerShell has [its own](#windows-path)) |
+| Shell   | Written to                                                                      |
+| ------- | ------------------------------------------------------------------------------- |
+| bash    | `~/.bashrc`                                                                     |
+| zsh     | `~/.zshrc`, when zsh is installed or the file exists, and always on macOS       |
+| Windows | your user `Path` in the registry, written by [`update-path.ps1`](#windows-path) |
 
 An rc file that already has an uncommented line naming `.local/bin`, or
 sources just-bashit's own `bashrc.sh` or `profile.sh` (which put it there), is
@@ -708,8 +708,8 @@ planted in the directory you run from cannot choose the key.
 `error:` line naming the `chmod` that fixes it. An editor running under
 umask 002 -- the default for a login on Debian and Fedora -- creates the
 recipients file as 664, which is refused: `chmod 600` it once. A symlinked
-file (a stow-style dotfile) is judged by the file it points to. Windows
-(MSYS2, Git Bash) has no Unix modes, so these checks are skipped there.
+file (a stow-style dotfile) is judged by the file it points to. `secret` is
+for Linux, macOS and WSL.
 
 With no `gpg` line, gpg encrypts to your own key. With no `default_backend`,
 `set` uses gpg when you have a gpg secret key, else age. An unknown key is an

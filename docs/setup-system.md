@@ -1,22 +1,52 @@
 # setup-system
 
 `setup-system` takes a freshly installed machine to a working one: system
-packages, an opinionated bash configuration, ssh, git defaults, and dev
-tooling. It runs ephemerally via [`jbx`](just-runit.md) — no local
-installation required.
+packages, ssh, git defaults, and dev tooling, plus an opinionated shell
+configuration on Linux and macOS. It supports **three operating systems**:
+Linux (including WSL), macOS, and **native Windows**. It runs ephemerally via
+[`jbx`](just-runit.md) — no local installation required.
 
-```bash
-jbx setup-system --dry-run     # see the whole plan, change nothing
-jbx setup-system               # do it
-jbx setup-system -s shell      # just the bash configuration
-```
+=== "Windows (native)"
+
+    PowerShell 5.1 or 7, and nothing else to install first: no bash, no
+    Linux layer.
+
+    ```powershell
+    irm https://just-buildit.github.io/get-jb.ps1 | iex   # jbx, as a PowerShell function
+    jbx setup-system -DryRun                              # see the whole plan, change nothing
+    jbx setup-system                                      # do it
+    jbx setup-system -Steps ssh,git                       # just these steps
+    ```
+
+    Packages come from winget (`deps`: the compiler, `cmake`, `git`, the
+    GitHub CLI), then `folders`, `ssh`, `sshd`, `git`, `tools`, `pwsh` and
+    `claude`. It is `setup-system.ps1`, a PowerShell 7 script; `get-jb.ps1`
+    installs PowerShell 7 with winget when the machine only has Windows
+    PowerShell 5.1.
+
+=== "Linux and WSL"
+
+    ```bash
+    . <(curl -sSL https://just-buildit.github.io/get-jb.sh)   # jbx, in this shell
+    jbx setup-system --dry-run     # see the whole plan, change nothing
+    jbx setup-system               # do it
+    jbx setup-system -s shell      # just the bash configuration
+    ```
+
+=== "macOS"
+
+    The same commands as Linux. A fresh Mac needs nothing first: the `deps`
+    step installs Homebrew (and with it the Xcode Command Line Tools), and
+    the `shell` step writes the zsh profile. How much of this has been
+    exercised on real Macs, and what is still open, is tracked in
+    [#272](https://github.com/just-buildit/just-bashit/issues/272).
 
 !!! note "Which entry point on which OS"
 
     The bash tools -- this script, `install-deps.sh`, `just-runit secret`,
     `windows.sh`, [`ssh-to-windows`](ssh-to-windows.md) -- are for **Linux,
     macOS and WSL**. **Native Windows** has its own PowerShell entry points,
-    with no bash, Git Bash or MSYS2 anywhere: `setup-system.ps1`,
+    and needs no bash anywhere: `setup-system.ps1`,
     `install-deps.ps1`, `get-jb.ps1`, `update-path.ps1` and the native `jbx`
     ([just-runit.ps1](just-runit.md#from-powershell-windows)). From
     PowerShell, `jbx setup-system` runs the PowerShell one. The bash
@@ -32,19 +62,19 @@ ______________________________________________________________________
 
 ## Steps
 
-| Step      | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `deps`    | Installs a baseline toolchain — C compiler, `make`, `cmake`, `pkg-config`, `git`, `curl`, ssh, and `gpg` and `age` for [`just-runit secret`](just-runit.md#just-runit-secret) — then the packages of any `bootstrap.toml` in the current directory, both via [`install-deps`](install-deps.md). On a Mac without Homebrew it installs Homebrew first, which brings the Xcode Command Line Tools (the compiler and `git`); its installer asks for your password once.                                                                                                                                                                |
-| `gh`      | Installs the GitHub CLI from its release on GitHub, pinned to one version and checked against a SHA-256 for that archive written in the script itself (nothing is fetched to compare against), into `~/.local/bin` (no sudo). Skipped when a `gh` is already on PATH and where GitHub has no build. Native Windows is `setup-system.ps1`, which has no `gh` step: `gh` is in its baseline winget list. The `ssh` step signs in with it.                                                                                                                                                                                             |
-| `certs`   | **Opt-in, WSL only**. Installs Windows' trusted root certificates into the distro trust store beside its Mozilla bundle, one file per root, and removes any Windows no longer trusts. See below.                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `folders` | **Native Windows**. Moves Documents, Desktop, Pictures, Music and Videos back from OneDrive's folder redirection to the local profile, and points Windows there — as the user, no UAC. Online-only files stay on OneDrive. Elsewhere it reports skipped. See [below](#the-folders-step-native-windows).                                                                                                                                                                                                                                                                                                                             |
-| `shell`   | Installs the bash configuration to `~/.config/just-bashit/` and adds one source line to `~/.bashrc` and `~/.profile` (and `~/.zprofile` on macOS, whose login shell is zsh).                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `ssh`     | Tightens permissions across `~/.ssh` — repairing a directory copied from Windows, FAT, a zip or git — then creates an ed25519 key named after this host if there is no key at all. Prints the public key.                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `sshd`    | **macOS**, opt-in: turns on Remote Login, adds `github.com/<user>.keys` to `~/.ssh/authorized_keys` and turns password login off ([below](#on-macos)). **Windows** (WSL or native MSYS2 / Git Bash): a default step on native Windows, opt-in from WSL. Runs Windows' own OpenSSH server as a boot-time service — key-only, keys from `github.com/<user>.keys` and kept in sync with it, `pwsh.exe` as the login shell — so the machine answers ssh even when WSL is down, and keeps the user's WSL distro running from boot. On native Windows it also starts the ssh-agent service at boot and adds the box key to it. See below. |
-| `git`     | Sets global git defaults that are not already set, and an unset `user.name` / `user.email` from the environment or a prompt.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `tools`   | Installs `uv` if missing, through [`install-uv`](libraries/pkg.md#install-uv): winget on Windows, which installs the native build on ARM64 (#171). Installs pre-commit hooks when the current directory is a repo with `.pre-commit-config.yaml`.                                                                                                                                                                                                                                                                                                                                                                                   |
-| `pwsh`    | Installs PowerShell 7 and the PSScriptAnalyzer module, so `.ps1` files can be linted on this machine. Linux and macOS only — see below.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `claude`  | Installs Claude Code if the `claude` command is missing: Anthropic's `install.sh`, or on native Windows winget, else `install.ps1` ([below](#claude-code-on-native-windows)).                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Step      | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `deps`    | Installs a baseline toolchain — C compiler, `make`, `cmake`, `pkg-config`, `git`, `curl`, ssh, and `gpg` and `age` for [`just-runit secret`](just-runit.md#just-runit-secret) — then the packages of any `bootstrap.toml` in the current directory, both via [`install-deps`](install-deps.md). On a Mac without Homebrew it installs Homebrew first, which brings the Xcode Command Line Tools (the compiler and `git`); its installer asks for your password once.                                                                                                                                                                                       |
+| `gh`      | Installs the GitHub CLI from its release on GitHub, pinned to one version and checked against a SHA-256 for that archive written in the script itself (nothing is fetched to compare against), into `~/.local/bin` (no sudo). Skipped when a `gh` is already on PATH and where GitHub has no build. Native Windows is `setup-system.ps1`, which has no `gh` step: `gh` is in its baseline winget list. The `ssh` step signs in with it.                                                                                                                                                                                                                    |
+| `certs`   | **Opt-in, WSL only**. Installs Windows' trusted root certificates into the distro trust store beside its Mozilla bundle, one file per root, and removes any Windows no longer trusts. See below.                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `folders` | **Native Windows**. Moves Documents, Desktop, Pictures, Music and Videos back from OneDrive's folder redirection to the local profile, and points Windows there — as the user, no UAC. Online-only files stay on OneDrive. Elsewhere it reports skipped. See [below](#the-folders-step-native-windows).                                                                                                                                                                                                                                                                                                                                                    |
+| `shell`   | Installs the bash configuration to `~/.config/just-bashit/` and adds one source line to `~/.bashrc` and `~/.profile` (and `~/.zprofile` on macOS, whose login shell is zsh).                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `ssh`     | Tightens permissions across `~/.ssh` — repairing a directory copied from Windows, FAT, a zip or git — then creates an ed25519 key named after this host if there is no key at all. Prints the public key.                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `sshd`    | **macOS**, opt-in: turns on Remote Login, adds `github.com/<user>.keys` to `~/.ssh/authorized_keys` and turns password login off ([below](#on-macos)). **Windows**: a default step on native Windows (`jbx setup-system` in PowerShell), opt-in from a WSL distro (`-s sshd`). Runs Windows' own OpenSSH server as a boot-time service — key-only, keys from `github.com/<user>.keys` and kept in sync with it, `pwsh.exe` as the login shell — so the machine answers ssh even when WSL is down, and keeps the user's WSL distro running from boot. On native Windows it also starts the ssh-agent service at boot and adds the box key to it. See below. |
+| `git`     | Sets global git defaults that are not already set, and an unset `user.name` / `user.email` from the environment or a prompt.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `tools`   | Installs `uv` if missing, through [`install-uv`](libraries/pkg.md#install-uv): winget on Windows, which installs the native build on ARM64 (#171). Installs pre-commit hooks when the current directory is a repo with `.pre-commit-config.yaml`.                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `pwsh`    | Installs PowerShell 7 and the PSScriptAnalyzer module, so `.ps1` files can be linted on this machine. Linux and macOS only — see below.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `claude`  | Installs Claude Code if the `claude` command is missing: Anthropic's `install.sh`, or on native Windows winget, else `install.ps1` ([below](#claude-code-on-native-windows)).                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 
 On native Windows the `deps` baseline is CMake, Git, PowerShell 7, the
 GitHub CLI (`gh`: the [sshd step](#the-sshd-step) authorizes the keys of the
@@ -67,9 +97,9 @@ They always run in that order, whatever order you list them in — packages
 land before the steps that need `git`, `curl` and `ssh-keygen`. Every step
 runs by default except `sshd`, which opens a listening port, and `certs`, which
 widens what the machine trusts; each runs only when named with `-s` or in
-`bootstrap.toml`. On native Windows (MSYS2 / Git Bash) `sshd` is a default
+`bootstrap.toml`. On native Windows (`setup-system.ps1`) `sshd` is a default
 step too: reachability from boot is why a Windows box is being set up, and
-the port is key-only and scoped by `--sshd-allow`. Linux, macOS and WSL
+the port is key-only and scoped by `-SshdAllow` (`--sshd-allow` in bash). Linux, macOS and WSL
 keep it opt-in.
 
 ```bash
@@ -194,7 +224,7 @@ OneDrive (or stop its folder backup) and clear the policy, then
 
 With `JB_PS_PROFILE` set (you named your own profile), the step moves the
 folders but leaves every profile alone. From WSL the step reports skipped:
-run it from Windows, through `jbx` in PowerShell or from Git Bash.
+run it from Windows, through `jbx` in PowerShell.
 
 ______________________________________________________________________
 
@@ -399,10 +429,11 @@ matching `.pub`, or not called `id_*`, is still repaired.
     owner-write. Running it twice changes nothing the second time, and
     `--dry-run` changes nothing at all.
 
-!!! warning "No effect on Windows / MSYS2"
+!!! warning "No effect on Windows files"
 
-    MSYS2 on NTFS does not honour `chmod`, so the sweep is a no-op there —
-    it neither helps nor harms. Windows OpenSSH reads ACLs rather than mode
+    `chmod` on an NTFS file (a WSL distro working in `/mnt/c`, say) does not
+    change who can read it, so the sweep is a no-op there — it neither helps
+    nor harms. Windows OpenSSH reads ACLs rather than mode
     bits, and repairing those needs `icacls`, which this step does not do.
 
     That is what [`ssh-to-windows`](ssh-to-windows.md) is for: it publishes
@@ -525,8 +556,7 @@ the Windows `%TEMP%` and then takes the first of these that applies (one
 ladder, `win-admin-route` in [`windows.sh`](libraries/windows.md), which the
 `deps` step's Visual Studio modify takes too):
 
-- **Already elevated** — run from an admin PowerShell, or a Git Bash started
-    from one: it runs the script directly, with no UAC prompt. Only this step
+- **Already elevated** — run from an admin PowerShell: it runs the script directly, with no UAC prompt. Only this step
     runs elevated because you are; the rest of the run writes your files as
     usual.
 - **With an admin ssh channel — every run after the first:** it runs the
@@ -577,9 +607,9 @@ names the live `vEthernet (WSL...)` adapter's GUID, or `STALE`, `MISSING` or
 elevation. The second half prints the admin channel (`user@host`) and
 `ssh: connects`, or `ssh: FAILED`.
 
-It runs the same from WSL and from native Windows (MSYS2 or Git Bash): the
-only difference is whether a Windows path is translated with `wslpath` or
-`cygpath`. Nothing is quoted across a process boundary — the elevated body
+It runs from a WSL distro (the bash step, which translates Windows paths
+with `wslpath`) and from native Windows (`setup-system.ps1`, which has no
+paths to translate). Nothing is quoted across a process boundary — the elevated body
 is written to `run.ps1` beside the script and `powershell.exe` is handed
 only `-File launch.ps1` — so no `iconv` or `base64` is needed on either.
 
@@ -630,7 +660,7 @@ or declined) the summary says so and nothing is added.
 The [git step](#the-git-step) then points git at the client that talks to
 that agent: `core.sshCommand` = `C:/Windows/System32/OpenSSH/ssh.exe`
 (forward slashes, since git hands the value to a shell), so Git for Windows,
-pwsh and VS Code share the one agent rather than Git's bundled MSYS ssh,
+pwsh and VS Code share the one agent rather than the ssh bundled with Git for Windows,
 which reaches none. Only the **global** value is read: the Git for Windows
 installer can set `core.sshCommand` in the system gitconfig
 (`C:\Program Files\Git\etc\gitconfig`), and that does not stop it. A global
@@ -803,14 +833,14 @@ names the directory a new window would add.
 
 ### Claude Code on native Windows
 
-Anthropic's `install.sh` refuses a Git Bash, MSYS2 or Cygwin shell ("Windows
-is not supported by this script"), so on native Windows the `claude` step
+Anthropic's `install.sh` does not support Windows ("Windows is not
+supported by this script"), so on native Windows the `claude` step
 uses one of the Windows installers Anthropic's
 [setup page](https://code.claude.com/docs/en/setup) lists (#189):
 
 - **winget**, `Anthropic.ClaudeCode`, when winget is there. winget picks the
     machine's native build itself, `win32-arm64` on an ARM64 box even from
-    an emulated x64 Git Bash, the same reason `uv` comes from winget (#171).
+    an emulated x64 process, the same reason `uv` comes from winget (#171).
     It links `claude.exe` into `%LOCALAPPDATA%\Microsoft\WinGet\Links`,
     which goes on this run's `PATH` and into the closing advice. A WinGet
     install does not update itself: run `winget upgrade Anthropic.ClaudeCode`,

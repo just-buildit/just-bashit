@@ -29,7 +29,7 @@ Options:
   -h  Show this message and exit.
 
 Output:
-  One of: apt, pacman, brew, dnf, zypper, apk, msys2.
+  One of: apt, pacman, brew, dnf, zypper, apk.
 ```
 
 ### OS mapping
@@ -42,7 +42,6 @@ Output:
 | Fedora, RHEL, CentOS, Rocky, AlmaLinux | `dnf`    |
 | openSUSE                               | `zypper` |
 | Alpine                                 | `apk`    |
-| MSYS2 / Cygwin / MinGW                 | `msys2`  |
 
 ______________________________________________________________________
 
@@ -71,7 +70,7 @@ Options:
   -h  Show this message and exit.
 
 Arguments:
-  PM   Package manager name: apt, pacman, brew, dnf, zypper, apk, msys2.
+  PM   Package manager name: apt, pacman, brew, dnf, zypper, apk.
   PKG  Package name as known to the package manager.
 ```
 
@@ -95,11 +94,12 @@ Install [uv](https://docs.astral.sh/uv/) and print the directory it is in.
 This is the one uv installer in just-bashit: `get-jb.sh`, `setup-system`'s
 `tools` step and jbx's Python runner all call it.
 
-- **Windows** (Git Bash, MSYS2, Cygwin) with winget: `winget install --id   astral-sh.uv`. winget picks the build for the *machine*, so ARM64
-    Windows gets `aarch64-pc-windows-msvc` even when the calling shell is an
-    emulated x64 Git Bash. Every signal that shell can see says x64, and
-    astral's `install.sh` reads only `uname -m`, so it used to install an x64
-    uv there that then ran emulated (#171). winget links uv into
+- **Windows** with winget: `winget install --id astral-sh.uv`. winget
+    picks the build for the *machine*, so ARM64 Windows gets
+    `aarch64-pc-windows-msvc` even when the calling process is an emulated
+    x64 one. Every signal such a process can see says x64, and astral's
+    `install.sh` reads only `uname -m`, so it used to install an x64 uv there
+    that then ran emulated (#171). winget links uv into
     `%LOCALAPPDATA%\Microsoft\WinGet\Links` and adds that directory to the
     *user* PATH, which new shells see and the running one does not. The
     first install may show one UAC prompt, for the Visual C++ runtime that

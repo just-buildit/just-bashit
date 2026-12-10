@@ -4,25 +4,46 @@
 
 ### jbx
 
-Most people want `jbx` (`just-runit`), which runs any script or library
-function by name, fetching it on demand. One line installs it into the shell
-you run it in:
+Most people want `jbx` (`just-runit`), which fetches a script by name or URL
+and runs it, leaving nothing behind. One line installs it, on each of the
+three supported operating systems:
 
-```bash
-. <(curl -sSL https://just-buildit.github.io/get-jb.sh)
-```
+=== "Windows (native)"
 
-What that installs, why it is sourced, and how to reinstall are in
-[Getting just-runit](just-runit.md#getting-just-runit). From there,
-`jbx setup-system` sets up the rest of the machine.
+    From PowerShell 5.1 or 7, with nothing else installed: no bash, no Git
+    for Windows. `get-jb.ps1` installs a native `jbx` as a PowerShell
+    function (adding PowerShell 7 with winget when the machine only has 5.1)
+    that runs PowerShell scripts. See
+    [From PowerShell](just-runit.md#from-powershell-windows).
 
-On Windows, from PowerShell 5.1 or 7, `get-jb.ps1` installs a native `jbx` with
-no bash, Git for Windows or uv — see
-[From PowerShell](just-runit.md#from-powershell-windows):
+    ```powershell
+    irm https://just-buildit.github.io/get-jb.ps1 | iex
+    jbx setup-system -DryRun     # the plan for this machine, no changes
+    jbx setup-system             # set up this machine
+    ```
 
-```powershell
-irm https://just-buildit.github.io/get-jb.ps1 | iex
-```
+=== "Linux and WSL"
+
+    ```bash
+    . <(curl -sSL https://just-buildit.github.io/get-jb.sh)
+    jbx setup-system --dry-run
+    ```
+
+    What that installs, why it is sourced, and how to reinstall are in
+    [Getting just-runit](just-runit.md#getting-just-runit).
+
+=== "macOS"
+
+    The same line as Linux. Status of macOS testing on real hardware:
+    [#272](https://github.com/just-buildit/just-bashit/issues/272).
+
+    ```bash
+    . <(curl -sSL https://just-buildit.github.io/get-jb.sh)
+    jbx setup-system --dry-run
+    ```
+
+From there, `jbx setup-system` sets up the rest of the machine; see
+[setup-system](setup-system.md).
 
 ### The libraries
 
@@ -81,7 +102,8 @@ Every release is tested on:
 
 - **Debian** (latest) · **Arch Linux** (latest) · **Fedora** (latest) · **Alpine** (latest)
 - **macOS** (latest, with GNU coreutils via Homebrew)
-- **Windows** — MSYS2 UCRT64
+- **Windows** (native) — the PowerShell scripts, under PowerShell 7 and Windows
+    PowerShell 5.1. The bash libraries below are for Linux, macOS and WSL.
 
 All libraries target bash 4.0+ on Linux. macOS ships bash 3.2; the libraries
 that run on macOS avoid bash-4-only features (e.g. `${var,,}`, `mapfile`).
