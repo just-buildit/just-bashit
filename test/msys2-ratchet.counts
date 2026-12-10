@@ -1,0 +1,10 @@
+# Lines naming MSYS2/MinGW/Cygwin, per shipped bash file. test/msys2-ratchet.bats
+# fails when a file has MORE (a new MSYS2 branch) and when it has FEWER
+# (lower the number here, so the ratchet only ever tightens). Phase 3 of the
+# native-Windows plan removes these branches and the file with them.
+install-deps.sh 7
+pkg.sh 16
+setup-system.sh 31
+toml.sh 3
+update-path.sh 3
+windows.sh 1
