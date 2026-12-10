@@ -216,10 +216,13 @@ try {
 
     # The config this script wrote must also pass sshd -t on the OLDER
     # Windows OpenSSH builds still in the field (in-box 7.7p1, 8.1p1, 8.6p1;
+    # run here: 7.7, 7.9, 8.1 and 8.6;
     # KbdInteractiveAuthentication has been a keyword since well before
     # 8.7, but that is read from the source, so it is run here against real
     # binaries). Each zip is pinned by SHA-256; a hash mismatch fails.
     $old = @(
+        @{ Tag = 'v7.7.2.0p1-Beta'; Sha = '8631f00013116388362cb06f3e6fd2c44c8e57d8f857033111f98feb34fa5bce' },
+        @{ Tag = 'v7.9.0.0p1-Beta'; Sha = 'fe297667f80f9021e374dd64ce286dcdc50fbf68311765c0336f1ea5fbcb5893' },
         @{ Tag = 'v8.1.0.0p1-Beta'; Sha = 'c99240af89452610f66b7ce54c4fa3180b66aae2bc326afc2aac8fc1dd48f488' },
         @{ Tag = 'V8.6.0.0p1-Beta'; Sha = '9f9215dc0b823264d52603f4767d8531880ddfa9aedf16404923814c0ab086b7' })
     foreach ($o in $old) {

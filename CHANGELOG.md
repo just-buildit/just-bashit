@@ -11,9 +11,9 @@
     offered `publickey,keyboard-interactive`. The script now also sets
     `KbdInteractiveAuthentication no`, so the server offers only
     `publickey`. Re-run the sshd step on an existing box to apply it.
-    The keyword is accepted by every OpenSSH build Windows ships, checked
-    by running `sshd -t` from the pinned Win32-OpenSSH 8.1 and 8.6 builds
-    on CI, so no minimum version applies.
+    The keyword is accepted by the older OpenSSH builds Windows has
+    shipped: CI runs `sshd -t` on the config from the pinned Win32-OpenSSH
+    7.7, 7.9, 8.1 and 8.6 builds, so no minimum version applies.
 
 ### Changed
 
