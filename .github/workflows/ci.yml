@@ -182,6 +182,14 @@ jobs:
         shell: pwsh
         run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File test/just-runit.Tests.ps1
 
+      - name: update-path.ps1 (pwsh 7)
+        shell: pwsh
+        run: pwsh -NoProfile -File test/update-path.Tests.ps1
+
+      - name: update-path.ps1 (Windows PowerShell 5.1)
+        shell: pwsh
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File test/update-path.Tests.ps1
+
       - name: install-deps.ps1, setup-system.ps1 (pwsh 7)
         shell: pwsh
         run: |
