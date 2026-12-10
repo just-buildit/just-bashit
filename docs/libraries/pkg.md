@@ -29,7 +29,7 @@ Options:
   -h  Show this message and exit.
 
 Output:
-  One of: apt, pacman, brew, dnf, zypper, apk, winget.
+  One of: apt, pacman, brew, dnf, zypper, apk.
 ```
 
 ### OS mapping

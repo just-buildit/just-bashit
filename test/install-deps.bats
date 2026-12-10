@@ -1592,8 +1592,13 @@ _help_supported_block() {
 			fail "'${pm}' has no _do_install arm in install-deps.sh"
 		printf '%s\n' "${supported}" | grep -q "${pm}" ||
 			fail "'${pm}' is missing from --help's supported managers list"
-		grep -q "One of: .*${pm}" "${PROJECT_ROOT}/src/just_bashit/pkg.sh" ||
-			fail "'${pm}' is missing from get-pkg-mgr's help"
+		# get-pkg-mgr names what it can DETECT. winget is selected with -s
+		# (from WSL, for the Windows side) and never detected: a bash on
+		# native Windows is refused, and WSL reports its Linux manager.
+		if [[ ${pm} != winget ]]; then
+			grep -q "One of: .*${pm}" "${PROJECT_ROOT}/src/just_bashit/pkg.sh" ||
+				fail "'${pm}' is missing from get-pkg-mgr's help"
+		fi
 		# A ROW of the manager table, anchored, not a mention in prose.
 		grep -qE "^\| \`${pm}\`" \
 			"${PROJECT_ROOT}/docs/install-deps.md" ||
