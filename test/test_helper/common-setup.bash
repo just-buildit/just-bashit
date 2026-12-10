@@ -174,3 +174,15 @@ _serve_fixtures() {
 	chmod +x "${bin}/curl"
 	export JB_FIXTURES="${1}" PATH="${bin}:${PATH}"
 }
+
+# _tty CMD... -- run CMD with stdin and stdout on a real pseudo-terminal,
+# by script(1): util-linux's on Linux and MSYS2, the BSD one on macOS.
+_tty() {
+	local cmd
+	printf -v cmd '%q ' "$@"
+	if script --version 2>/dev/null | grep -q util-linux; then
+		SHELL="$(command -v bash)" script -qec "${cmd}" /dev/null
+	else
+		script -q /dev/null "$@"
+	fi
+}
