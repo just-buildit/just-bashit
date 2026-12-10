@@ -61,14 +61,21 @@ you are sitting in. If you pipe it instead, open a new shell afterwards.
 
     ```powershell
     irm https://just-buildit.github.io/get-jb.ps1 | iex
-    jbx setup-system --dry-run
+    jbx setup-system -DryRun
     jbx setup-system
     ```
 
-    `get-jb.ps1` finds Git for Windows' bash (installing `Git.Git` with winget
-    when there is none), installs uv with winget, runs `get-jb.sh` in that
-    bash, and adds `jbx` to your PowerShell profile. bash does the work; you
-    never open it. Details: [From PowerShell](../just-runit.md#from-powershell-windows).
+    There is no bash, Git for Windows or uv in this path. `get-jb.ps1` makes
+    sure PowerShell 7 is installed, downloads the native runner and adds
+    `jbx` to your PowerShell profile; `setup-system` is then
+    `setup-system.ps1`, one step at a time like the bash one (`deps folders ssh sshd git tools pwsh claude`), with PowerShell's option spellings
+    (`-DryRun`, `-Steps ssh,git`, `-Skip`). The `shell` and `certs` steps are
+    Linux/WSL's and are refused with the reason. Details:
+    [From PowerShell](../just-runit.md#from-powershell-windows).
+
+    **Windows with WSL:** run the Linux steps below inside the distro as on
+    any Linux machine. The Windows side (an `sshd` that survives the distro
+    stopping) is `setup-windows-side.sh`, run from the WSL shell.
 
 ______________________________________________________________________
 

@@ -70,11 +70,11 @@ Puts `~/.local/bin` on `PATH` for good, in every shell you have: where jbx
 lives, and where tools such as just-makeit's `jm`, uv and pipx link their
 commands. Installers that put a command there point you at it.
 
-| Shell   | Written to                                                                  |
-| ------- | --------------------------------------------------------------------------- |
-| bash    | `~/.bashrc`                                                                 |
-| zsh     | `~/.zshrc`, when zsh is installed or the file exists, and always on macOS   |
-| Windows | your user `Path` in the registry (from Git Bash, and from PowerShell's jbx) |
+| Shell   | Written to                                                                                                |
+| ------- | --------------------------------------------------------------------------------------------------------- |
+| bash    | `~/.bashrc`                                                                                               |
+| zsh     | `~/.zshrc`, when zsh is installed or the file exists, and always on macOS                                 |
+| Windows | your user `Path` in the registry (from Git Bash or MSYS2; native PowerShell has [its own](#windows-path)) |
 
 An rc file that already has an uncommented line naming `.local/bin`, or
 sources just-bashit's own `bashrc.sh` or `profile.sh` (which put it there), is
@@ -99,7 +99,7 @@ update-path: this shell: jbx puts ~/.local/bin on PATH when this exits
 ```
 
 Run through the `jbx` function -- [jbx-shell](libraries/jbx-shell.md) in
-bash, and `get-jb.ps1`'s in PowerShell -- the shell you ran it in gets the
+bash, and `get-jb.ps1`'s in PowerShell, which runs `update-path.ps1` -- the shell you ran it in gets the
 directory at once, through the reload marker. The script is
 `update-path.sh`: the bare name `update-path` is the default namespace's
 alias for it, and `jbx just-bashit:update-path` names it directly.
@@ -108,26 +108,25 @@ alias for it, and `jbx just-bashit:update-path` names it directly.
 
 ```powershell
 irm https://just-buildit.github.io/get-jb.ps1 | iex
+jbx setup-system -DryRun
 jbx setup-system
 ```
 
-`get-jb.ps1` runs in Windows PowerShell 5.1 and PowerShell 7. jbx is bash, so
-bash is still what runs it — but as a runtime you never open:
+On native Windows `jbx` is PowerShell all the way down: no Git for Windows, no
+bash, no uv. `get-jb.ps1` runs in Windows PowerShell 5.1 and PowerShell 7 and:
 
-1. It finds Git for Windows' `bash.exe` (the registry, the `git` on `PATH`,
-    then the default install directories) and never the WSL launcher in
-    `System32`. With none, it installs `Git.Git` with winget (a machine-wide
-    install, so one UAC prompt) and looks again.
-1. With no `uv` on `PATH`, it installs `astral-sh.uv` with winget, so an ARM64
-    machine gets the native build, and puts winget's Links directory on this
-    session's `PATH` so bash sees it. On ARM64 winget also installs uv's
-    dependency, the Arm64 Visual C++ Redistributable, which asks for elevation:
-    expect one UAC prompt there.
-1. It runs `get-jb.sh` in that bash — the same installer as above, so a
-    `JB_REINSTALL=1` set in the session reaches it.
-1. It writes `jbx` and `just-runit` **functions** into a marked block of your
-    profile and defines them in the current session. Re-running rewrites the
-    block in place.
+1. Makes sure PowerShell 7 is there, installing `Microsoft.PowerShell` with
+    winget when it is not. A machine with no winget gets a warning with the
+    exact command, and `get-jb.ps1` still finishes.
+1. Downloads `just-runit.ps1`, the native runner, to
+    `%LOCALAPPDATA%\just-bashit` (`JB_RUNNER_DIR`), from the same mirror the
+    scripts come from (`JB_JBS_BASE`). The file is written beside itself and
+    moved into place, so a failed download never replaces a working runner.
+1. Writes `jbx` and `just-runit` **functions** into a marked block of your
+    profile, each one line calling the runner, and defines them in the current
+    session. Re-running is how you update: the block is rewritten in place, and
+    a block written by the older bash-backed `get-jb.ps1` is replaced by it.
+1. Proves it with `just-runit --version`.
 
 The block goes in the `CurrentUserAllHosts` profile of **both** editions —
 `Documents\WindowsPowerShell\profile.ps1` and `Documents\PowerShell\profile.ps1`
@@ -135,97 +134,75 @@ The block goes in the `CurrentUserAllHosts` profile of **both** editions —
 machine that has only 5.1. `JB_PS_PROFILE` names the file to use instead, or
 several separated like `PATH` (`;` on Windows).
 
-A profile the installer cannot read is never written, since its content may
-exist nowhere else. The usual case: OneDrive was uninstalled, Documents still
-points at the OneDrive folder, and `profile.ps1` there is an online-only file
-synced from another machine, which cannot be read without OneDrive. The
-installer names it with the fix, still writes the other profile and defines
-`jbx` in the current session, then fails naming each profile it skipped. To
-fix: recover the file from onedrive.com if you want its content, then delete
-the placeholder (or reinstall OneDrive so it downloads), and re-run the
-one-liner.
+Your own profile lines are never rewritten. A profile that is not valid UTF-8
+and has no byte-order mark (what Windows PowerShell 5.1's `Set-Content` writes)
+is read as Latin-1 and written back byte for byte.
 
-The functions forward arguments, piped input and the exit code (`$LASTEXITCODE`).
-Arguments travel in the environment to a small driver,
-`%LOCALAPPDATA%\just-bashit\jbx-ps.sh`, not on bash's command line, which the
-MSYS runtime would glob (`*`) and re-quote (`'`, `"`): each one arrives as
-typed, empty ones included. Two things are PowerShell's own and happen before
-jbx sees anything: a bare `--` is consumed by PowerShell, and an unquoted
-`$name` is expanded by it. An unquoted `a,b` is a PowerShell array, which
-the functions pass on as one argument `a,b`, so `jbx setup-system -s sshd,git`
-means what it does in bash. A profile written before that fix passed
-`sshd git`: re-run the one-liner to rewrite the block.
+A profile the installer cannot use is never written: one that cannot be read
+(the usual case: OneDrive was uninstalled, Documents still points at the
+OneDrive folder, and `profile.ps1` there is an online-only file that cannot be
+read without OneDrive), or one hand-edited to hold two blocks, or a begin
+marker with no end. The installer names it with the fix, still writes the other
+profile and defines `jbx` in the current session, then fails naming each
+profile it skipped. To fix an online-only file: recover it from onedrive.com if
+you want its content, then delete the placeholder (or reinstall OneDrive so it
+downloads), and re-run the one-liner.
 
-The functions also export `JB_CALLER=pwsh` for the call. `setup-system` reads
-it, so it ends by telling you to open a new PowerShell window when an install
-changed the Windows `PATH`, never to `exec bash -l`
-([closing advice](setup-system.md#the-closing-advice)).
-
-#### PowerShell scripts
-
-A script run in bash cannot change the PowerShell session that called it, so
-an installer that has to put a tool on your `PATH` cannot work through bash.
-So when a namespace serves a PowerShell script, `jbx` in PowerShell runs
-**that**, in your session:
+Under an execution policy of `Restricted` or `AllSigned` (the default on a
+fresh Windows client) PowerShell will not run the profile or the runner.
+`get-jb.ps1` says so and ends with the fix:
 
 ```powershell
-jbx just-makeit:install      # install.ps1, in this session
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 ```
 
-The same command in bash runs `install.sh`, exactly as before. From
-PowerShell, `NS:NAME` (and a bare `NAME`) resolves in this order:
+#### What runs
 
-1. `NAME` in the `[aliases.ps1]` table of the namespace's `aliases.toml`;
-1. a probe of `NS_BASE/NAME.ps1`;
-1. the bash resolution below — `[aliases]`, `NAME.sh`, `NAME.py` — run in
-    bash as before.
+`jbx` on native Windows runs **PowerShell scripts**. `just-runit.ps1` is a
+runner of the same shape as the bash one — fetch, cache, run — with these
+forms:
 
-A URL form (`https://…`, `gh:…`, a repository URL) is run this way when it
-resolves to a URL ending in `.ps1`. `just-bashit:NAME` is a bash library and
-never is.
-
-`[aliases.ps1]` is a table of its own, rather than a `.ps1` URL in
-`[aliases]`, because one name serves both shells:
-
-```toml
-[aliases]
-install = "https://example.org/tools/install.sh"
-
-[aliases.ps1]
-install = "https://example.org/tools/install.ps1"
+```powershell
+jbx setup-system -DryRun                   # NAME: the default namespace, NAME.ps1
+jbx just-bashit:setup-system -Steps ssh    # the same, named
+jbx https://example.org/tools/x.ps1 -Flag  # a URL ending in .ps1
 ```
 
-A jbx that predates it skips the table, as it skips any table but `[aliases]`.
+- The script runs as a **child** `pwsh -NoProfile`, never in your session, so
+    it cannot change your variables or location. What it must hand back (a
+    directory for your `PATH`) goes through the reload marker
+    (`JB_RELOAD_MARKER`): the script appends `path DIR`, and the runner applies it
+    to your session when the script exits.
+- Arguments arrive as typed, spaces and `*` included. An unquoted `a,b` is a
+    PowerShell array, which is passed on as one argument `a,b`, so
+    `jbx setup-system -Steps ssh,git` works.
+- The exit status is `$LASTEXITCODE`. The runner never ends your session.
+- A script's siblings are fetched with it: every `Join-Path $PSScriptRoot 'x.ps1'` in the text (`setup-system.ps1` reads `toml.ps1` and `pkg.ps1`) is
+    downloaded beside it. Only plain names are followed; a path is refused.
+- The cache is `%LOCALAPPDATA%\just-runit\jbs` (`JB_CACHE_DIR`), one directory
+    per origin so a URL's `tool.ps1` is never served as the mirror's. It is
+    refetched after a day (`JB_CACHE_TTL`, seconds), with `--refresh` before the
+    spec, or cleared with `jbx cache clear`. A failed refetch runs the cached
+    copy and says so. `jbx --version` and `jbx --help` work as you expect.
 
-Resolution is jbx's own, in bash: the function hands it the call, and jbx
-resolves, fetches and caches the `.ps1` as any script — the same cache, TTL,
-`-r`, `-n`, `-t` and `-k` — then hands it back instead of running it. The
-function runs it dot-sourced, with every argument after `SPEC` as you typed
-it: an unquoted `a,b` stays an array and `-Name value` binds by name. What
-it sets in `$env:` — `PATH` included — or with `global:` stays in your
-session; its plain variables do not leak. `-l`, `-f` and `-c` keep the bash
-resolution, since they list, fetch or run in a fresh process.
+**What native `jbx` does not do** (it says so, pointing at WSL, rather than
+guessing): run bash scripts, call a bash library function such as
+`jbx just-bashit:datetime iso-8601-basic`, resolve `gh:` or repository URLs or
+`aliases.toml`, or take GNU-style options. Options are PowerShell's: `-DryRun`,
+not `--dry-run`, and `-Steps`, not `-s`. For any of those, use
+[WSL](guides/new-machine.md#per-environment-notes), where jbx is the bash one.
 
-Before it runs, the script is parsed. A parse error, or an `exit` anywhere in
-it, is refused naming the URL: `exit` there would close your PowerShell
-window, not end the script. A script for jbx must be safe to `irm | iex` in
-the same way — it throws on failure. A throw is one error naming the URL,
-with `$LASTEXITCODE` 1; otherwise `$LASTEXITCODE` is 0, or what the script's
-last native command left.
+#### Windows PATH
 
-The function that does this is in the profile block. A block written before
-it forwards every call to bash: re-run the one-liner to rewrite it.
+```powershell
+jbx update-path
+```
 
-!!! warning "Windows PowerShell 5.1 and the execution policy"
-
-    5.1 runs a profile only when the execution policy allows scripts, and a
-    fresh Windows client is `Restricted`. `get-jb.ps1` warns rather than
-    changing a security setting; `jbx` works in the session that ran it, and
-    for new sessions run
-    `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`. PowerShell 7's
-    default already allows it.
-
-______________________________________________________________________
+`update-path.ps1` adds `~\.local\bin` to the **user** `Path` in the registry
+once: an entry that already expands to that directory is found and nothing is
+written, every other entry is kept, and a `REG_EXPAND_SZ` value keeps its
+`%VARS%` unexpanded. Run through `jbx`, your current session gets the directory
+at once; otherwise open a new window. `-DryRun` says what it would do.
 
 ## How it works
 
@@ -260,10 +237,9 @@ ______________________________________________________________________
 1. Probe `NS_BASE/NAME.sh` then `NS_BASE/NAME.py`
 1. Error if neither resolves
 
-From PowerShell (the `jbx` function `get-jb.ps1` writes), a PowerShell script
-comes first: `NAME` in the `[aliases.ps1]` table of the same `aliases.toml`,
-then a probe of `NS_BASE/NAME.ps1`, and only then the order above. See
-[PowerShell scripts](#powershell-scripts).
+This is the bash resolution. On native Windows, `jbx` is a separate,
+PowerShell-only runner that does not read `aliases.toml`: a `NAME` is
+`NAME.ps1` in the default namespace. See [What runs](#what-runs).
 
 ```bash
 # Default namespace (just-buildit.github.io)
@@ -314,7 +290,7 @@ jbx examples:hello
 
 `NAME:SCRIPT` then resolves exactly as a built-in does: `BASE/aliases.toml`
 first, then `BASE/SCRIPT.sh` and `BASE/SCRIPT.py`. Caching, `-r`, `-n`, `-k`
-and the [PowerShell hand-off](#powershell-scripts) all apply unchanged.
+all apply unchanged.
 
 | BASE                                      | Example                                 |
 | ----------------------------------------- | --------------------------------------- |
