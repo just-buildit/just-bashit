@@ -74,11 +74,17 @@ foreach ($n in $Editions.Keys) {
     }
     foreach ($r in $runs) {
         [Console]::Out.WriteLine("::group::$n ($($r[0]))")
-        & $r[1] @($r[2])
+        $lines = @(& $r[1] @($r[2]) 2>&1 | ForEach-Object { "$_"; [Console]::Out.WriteLine("$_") })
         $code = $LASTEXITCODE
         [Console]::Out.WriteLine('::endgroup::')
         $ran++
+        # Every test ends "N passed, M failed". A script that exits 0 having
+        # run no checks (an early exit, everything skipped) must not pass.
+        $summary = $lines | Where-Object { $_ -match '^(\d+) passed, (\d+) failed' } | Select-Object -Last 1
         if ($code -ne 0) { $failed += "$n ($($r[0])): exit $code" }
+        elseif (-not $summary -or [int]($summary -replace '^(\d+) passed.*', '$1') -lt 1) {
+            $failed += "$n ($($r[0])): exit 0 but no 'N passed' line with N>0 (ran no checks?)"
+        }
     }
 }
 if ($ran -eq 0) { [Console]::Error.WriteLine('run-pwsh-tests: nothing ran'); exit 2 }
