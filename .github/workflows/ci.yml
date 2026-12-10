@@ -147,66 +147,29 @@ jobs:
       - name: Run tests
         run: make test
 
-  test-windows:
-    name: test (windows/pwsh)
+  # Native Windows: pwsh 7 and Windows PowerShell 5.1, with no bash, Git Bash
+  # or MSYS2 on the path of anything it runs. This is the leg that proves
+  # the native scripts stand alone; test/run-pwsh-tests.ps1 is the one table
+  # of which test runs in which edition (and fails on a test not in it).
+  # It is the only Windows job: the bats suite is bash, so it runs on Linux,
+  # macOS and (via WSL) Windows users' distros, and Windows itself runs the
+  # PowerShell side only.
+  test-windows-native:
+    name: test (windows/native pwsh)
     needs: changes
     if: needs.changes.outputs.src == 'true' && needs.changes.outputs.code != 'false'
     runs-on: windows-latest
     timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
     steps:
-      # Windows runs the PowerShell side only. The bats suite is bash and runs
-      # on Linux and macOS, so this job has no bash step and no make.
       - uses: actions/checkout@v7
         with:
           submodules: recursive
 
-      # The native Windows scripts (no bash): get-jb.ps1 through `iex`, the
-      # native jbx (just-runit.ps1), and the editions that must run them --
-      # Windows PowerShell 5.1 bootstraps a bare machine, so get-jb.ps1 and
-      # just-runit.ps1 run under BOTH. They replace the bats-and-Git-Bash
-      # tests of the bash-backed get-jb.ps1. Before MSYS2 on purpose: nothing
-      # here may lean on it.
-      - name: get-jb.ps1 (pwsh 7)
-        shell: pwsh
-        run: pwsh -NoProfile -File test/get-jb.Tests.ps1
-
-      - name: get-jb.ps1 (Windows PowerShell 5.1)
-        shell: pwsh
-        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File test/get-jb.Tests.ps1
-
-      - name: just-runit.ps1 (pwsh 7)
-        shell: pwsh
-        run: pwsh -NoProfile -File test/just-runit.Tests.ps1
-
-      - name: just-runit.ps1 (Windows PowerShell 5.1)
-        shell: pwsh
-        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File test/just-runit.Tests.ps1
-
-      - name: update-path.ps1 (pwsh 7)
-        shell: pwsh
-        run: pwsh -NoProfile -File test/update-path.Tests.ps1
-
-      - name: update-path.ps1 (Windows PowerShell 5.1)
-        shell: pwsh
-        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File test/update-path.Tests.ps1
-
-      - name: install-deps.ps1, setup-system.ps1 (pwsh 7)
-        shell: pwsh
-        run: |
-          pwsh -NoProfile -File test/install-deps.Tests.ps1
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          pwsh -NoProfile -File test/setup-system.Tests.ps1
-
-      # The folders step's script (#204) against the real registry -- a
-      # scratch HKCU key it deletes again -- and real robocopy, in both
-      # editions: setup-system runs it in 5.1. The bats suite shadows both.
-      - name: windows-folders.ps1 (pwsh 7)
-        shell: pwsh
-        run: pwsh -NoProfile -File test/windows-folders.windows.ps1
-
-      - name: windows-folders.ps1 (Windows PowerShell 5.1)
-        shell: pwsh
-        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File test/windows-folders.windows.ps1
+      - name: Native PowerShell tests (pwsh 7 and Windows PowerShell 5.1)
+        run: pwsh -NoProfile -File test/run-pwsh-tests.ps1
 
   coverage:
     name: coverage
@@ -331,7 +294,7 @@ jobs:
     name: CI passed
     # `changes` too: if it fails, nothing below it ran, and that is not a
     # pass. A job it skipped (an already-tested tree) is `skipped`, which is.
-    needs: [changes, test, test-macos, test-windows, coverage, lint, docs]
+    needs: [changes, test, test-macos, test-windows-native, coverage, lint, docs]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     if: always()

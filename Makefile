@@ -344,3 +344,12 @@ VENDORED_FILES = scripts/release-watch.sh \
 INSTALL_DEPS_CMD = bash src/just_bashit/install-deps.sh
 
 include standard.mk
+
+# ── native Windows tests ──────────────────────────────────────────────────────
+# Every PowerShell test, in each edition it must pass in (pwsh 7, and Windows
+# PowerShell 5.1 where the script under test must run there). One table, in
+# test/run-pwsh-tests.ps1, shared with CI's test-windows-native job; a test
+# missing from it fails the run. Windows only: needs powershell.exe.
+.PHONY: test-pwsh
+test-pwsh: ## Run the native-Windows PowerShell tests (pwsh 7 and 5.1)
+	pwsh -NoProfile -File test/run-pwsh-tests.ps1
