@@ -28,6 +28,8 @@
     `setup-system.ps1`. A test holds the bash scripts at zero mentions of
     MSYS2, MinGW, Cygwin, cygpath, ucrt64 and Git Bash.
 
+### Fixed
+
 - **`setup-system.ps1` installs Claude Code with the machine's
     architecture.** The install.ps1 fallback (used when winget has no
     Claude Code) now runs with `PROCESSOR_ARCHITECTURE` set to the
