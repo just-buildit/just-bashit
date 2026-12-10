@@ -3,6 +3,8 @@
 Source: `src/just_bashit/windows.sh`
 
 Reach Windows programs from WSL, whether or not WSL's `PATH` names them.
+This library is **WSL-only**; native Windows is PowerShell (no bash) and does
+not use it.
 
 Windows' directories are on a WSL shell's `PATH` only when WSL launched that
 shell (and `appendWindowsPath` is on). A shell reached over ssh — Tailscale
