@@ -39,11 +39,6 @@ packages = [
     # e.g. "zeromq-dev",
 ]
 
-[runtime.msys2]
-packages = [
-    # e.g. "mingw-w64-ucrt-x86_64-zeromq",
-]
-
 # Windows, natively. Names are winget ids, not display names — find one with
 # `winget search <name>`. Installed one per invocation, and any id winget
 # already lists is skipped.
@@ -80,11 +75,6 @@ packages = [
 [dev.apk]
 packages = [
     # e.g. "build-base", "cmake",
-]
-
-[dev.msys2]
-packages = [
-    # e.g. "mingw-w64-ucrt-x86_64-gcc",
 ]
 
 [dev.winget]

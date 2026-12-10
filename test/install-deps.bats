@@ -87,9 +87,6 @@ packages = ["curl"]
 
 [runtime.apk]
 packages = ["curl"]
-
-[runtime.msys2]
-packages = ["curl"]
 EOF
 
 	cat >"${PINNED_FILE}" <<'EOF'
@@ -141,7 +138,8 @@ EOF
 	assert_success
 	assert_output --partial "[runtime.apt]"
 	assert_output --partial "[dev.pacman]"
-	assert_output --partial "[dev.msys2]"
+	assert_output --partial "[dev.winget]"
+	refute_output --partial "msys2"
 }
 
 @test '--template writes scaffold to file' {
@@ -216,15 +214,6 @@ EOF
 	run install-deps.sh -n -s apt "${EMPTY_FILE}"
 	assert_failure
 	assert_output --partial "no packages or cmd found"
-}
-
-@test 'msys2 section always prints instructions' {
-	local msys2file="${BATS_TEST_TMPDIR}/msys2.toml"
-	printf '[runtime.msys2]\npackages = ["cmake"]\n' >"${msys2file}"
-	run install-deps.sh -s msys2 "${msys2file}"
-	assert_success
-	assert_output --partial "UCRT64"
-	assert_output --partial "cmake"
 }
 
 @test 'reads from stdin when no file argument' {
@@ -483,9 +472,6 @@ packages = ["bash"]
 
 [runtime.apk]
 packages = ["bash"]
-
-[runtime.msys2]
-packages = ["bash"]
 EOF
 	# Run without -s so _detect_section is actually called
 	run install-deps.sh -n -g runtime "${f}"
@@ -511,13 +497,6 @@ EOF
 	assert_success
 	assert_output --partial "curl"
 	refute_output --partial "git"
-}
-
-@test 'msys2 exits with success' {
-	local f="${BATS_TEST_TMPDIR}/msys2_exit.toml"
-	printf '[runtime.msys2]\npackages = ["cmake"]\n' >"${f}"
-	run install-deps.sh -s msys2 "${f}"
-	assert_success
 }
 
 @test 'error message includes section name' {
@@ -685,10 +664,8 @@ _fake_uid() {
 			"${dir}/bash" "${PROJECT_ROOT}/src/just_bashit/install-deps.sh" \
 			-n -s apt "${ALL_PM_FILE}"
 	else
-		# MSYS2 and Alpine ship no sudo at all, so the ambient environment
-		# already IS the case under test. Stripping PATH there would be
-		# worse than pointless: on MSYS2 it costs bash its own runtime DLLs
-		# and the interpreter exits 127 before reading a single line.
+		# Alpine ships no sudo at all, so the ambient environment already IS
+		# the case under test.
 		run env PATH="${bin}:${PATH}" install-deps.sh -n -s apt "${ALL_PM_FILE}"
 	fi
 	assert_success
@@ -938,8 +915,8 @@ EOF
 # winget
 #
 # Driven through a stub named by JB_WINGET. PATH cannot express "no winget
-# here": the WindowsApps interop directory is on PATH under both MSYS2 and
-# WSL, and a name removed from one spelling is still reachable by the other.
+# here": the WindowsApps interop directory is on PATH under WSL,
+# and a name removed from one spelling is still reachable by the other.
 # ---------------------------------------------------------------------------
 
 # A stub standing in for winget. LIST_RC decides what its `list` probe
