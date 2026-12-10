@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Security
+
+- **`windows-sshd.ps1`'s key-only config now also turns off
+    keyboard-interactive.** It wrote `PasswordAuthentication no` and
+    `PubkeyAuthentication yes`, but on Windows OpenSSH
+    keyboard-interactive can be a password prompt, and the server still
+    offered `publickey,keyboard-interactive`. The script now also sets
+    `KbdInteractiveAuthentication no`, so the server offers only
+    `publickey`. Re-run the sshd step on an existing box to
+    apply it.
+
 ### Changed
 
 - **`setup-system` installs gh from GitHub's release.** A new `gh` step,

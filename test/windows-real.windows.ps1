@@ -129,13 +129,19 @@ $wslRule0 = [bool](Get-NetFirewallRule -Name 'jb-sshd-wsl' -ErrorAction Silently
 # The WSL rule is only written when a WSL adapter exists, and a hosted runner
 # has none. Give it one when Hyper-V allows: an internal switch named WSL
 # makes the adapter `vEthernet (WSL)` that windows-sshd.ps1 scopes the rule
-# to. Where that is impossible the rule is asserted ABSENT instead (below).
+# to. Where that is impossible the rule is asserted ABSENT instead (below)
+# -- on a local run only: on CI (GITHUB_ACTIONS=true) a missing switch fails
+# the run, so the rule-creation path cannot go untested without anyone
+# noticing.
 $madeSwitch = $false
 if ((Get-Command New-VMSwitch -ErrorAction SilentlyContinue) -and -not (Get-VMSwitch -Name WSL -ErrorAction SilentlyContinue)) {
     try { New-VMSwitch -Name WSL -SwitchType Internal -ErrorAction Stop | Out-Null; $madeSwitch = $true }
     catch { "    | no WSL switch: $($_.Exception.Message)" }
 }
 $wslAdapter = [bool](Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'vEthernet (WSL*' })
+if ($env:GITHUB_ACTIONS -eq 'true') {
+    Check 'on CI a WSL adapter exists, so the jb-sshd-wsl rule-creation path is exercised (no silent degrade)' $wslAdapter
+}
 "    | WSL adapter present for the rule: $wslAdapter"
 
 $key = Join-Path $Work 'k'
