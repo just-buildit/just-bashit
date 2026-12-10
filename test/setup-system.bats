@@ -1716,15 +1716,14 @@ EOF
 	local t="${BATS_TEST_TMPDIR}/gh-real" base
 	_gh_fixture "${t}" ""
 	for base in "" "https://github.com/cli/cli/releases/download"; do
-		rm -rf "${t}/bin" "${t}/tar-ran"
 		run env PATH="${t}/stubs:${PATH}" GH_FIXTURE="${t}" JB_GH=jb-test-gh \
 			${base:+JB_GH_BASE="${base}"} JB_GH_SHA256="${GH_DIGEST}" \
-			JB_UNAME_S=Linux JB_UNAME_M=x86_64 JB_GH_DIR="${t}/bin" \
+			JB_UNAME_S=Linux JB_UNAME_M=x86_64 JB_GH_DIR="${t}/bin${#base}" \
 			setup-system.sh -s gh
 		assert_success
 		assert_output --partial "does not match the pinned SHA-256"
 		refute_output --partial "using JB_GH_SHA256"
-		assert [ ! -e "${t}/bin/gh" ]
+		assert [ ! -e "${t}/bin${#base}/gh" ]
 		assert [ ! -e "${t}/tar-ran" ]
 	done
 }
