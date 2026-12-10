@@ -223,13 +223,6 @@ _write_deps_toml() {
 	assert_failure
 }
 
-@test '--template-profile from PowerShell prints the PowerShell template' {
-	JB_CALLER=pwsh run setup-system.sh --template-profile
-	assert_success
-	assert_output --partial "PSReadLine"
-	refute_output --partial "_jb_path_prepend"
-}
-
 # ---------------------------------------------------------------------------
 # Dry run
 # ---------------------------------------------------------------------------
@@ -1015,15 +1008,6 @@ _winget_report_stubs() {
 	done < <(_expected_rows apt)
 }
 
-@test 'the installed report reports a missing Visual Studio workload as missing' {
-	_winget_report_stubs
-	printf '#!/bin/bash\nexit 0\n' >"${BATS_TEST_TMPDIR}/vsi/vswhere.exe"
-	JB_UNAME_S=MINGW64_NT-10.0-26100 JB_INSTALLED_REPORT=1 PATH="${REPORT_PATH}" \
-		run setup-system.sh -n -s tools
-	assert_success
-	assert_output --regexp "    Microsoft\.VisualStudio\.[A-Za-z.]+ +missing"
-}
-
 # A winget install this run made lands on the registry's PATH, which no
 # running process rereads: found there, it is reported where it is, not as
 # missing, and the closing advice names the directory.
@@ -1036,39 +1020,6 @@ _registry_tool() {
 	mkdir -p "${REG_DIR}"
 	printf '#!/bin/bash\necho "4.4.4 (Claude Code)"\n' >"${REG_DIR}/claude"
 	chmod +x "${REG_DIR}/claude"
-}
-
-@test 'a tool only on the registry PATH is reported, and asks a PowerShell caller for a new window' {
-	_registry_tool
-	JB_REGISTRY_PATH="${REG_DIR}" JB_CALLER=pwsh JB_INSTALLED_REPORT=1 \
-		PATH="$(_path_without claude)" run setup-system.sh -n -s shell
-	assert_success
-	assert_output --regexp "    claude +4\.4\.4 +${REG_DIR}/claude"
-	assert_output --partial "open a new PowerShell window"
-	assert_output --partial "(${REG_DIR} is on the Windows PATH, not this window's)"
-	# The shell step changed bash's rc files, which a PowerShell caller
-	# never has to reload: each jbx call starts a fresh login bash (#179).
-	refute_output --partial "exec bash -l"
-	refute_output --partial "bashrc.sh changed"
-}
-
-@test 'from PowerShell with no PATH change, no closing advice at all' {
-	run env JB_CALLER=pwsh setup-system.sh -s shell
-	assert_success
-	refute_output --partial "exec bash -l"
-	refute_output --partial "open a new"
-	refute_output --partial "now sources just-bashit"
-	assert [ ! -e "${XDG_STATE_HOME}/just-bashit/reload" ]
-}
-
-@test 'a bash caller is told about a registry-only directory, and the jbx function gets it' {
-	_registry_tool
-	JB_REGISTRY_PATH="${REG_DIR}" JB_CALLER_APPLIES=1 JB_INSTALLED_REPORT=1 \
-		PATH="$(_path_without claude)" run setup-system.sh -s shell
-	assert_success
-	assert_output --partial "(${REG_DIR} is on the Windows PATH, not this shell's)"
-	run cat "${XDG_STATE_HOME}/just-bashit/reload"
-	assert_line "path ${REG_DIR}"
 }
 
 # The `jbx` function's half of the handshake: setup-system writes the marker
@@ -1129,37 +1080,6 @@ _baseline_section() {
 		"${PROJECT_ROOT}/src/just_bashit/setup-system.sh" | grep 'packages'
 }
 
-@test 'the Windows baselines: clang-cl, pwsh and gh by winget, no MinGW' {
-	run _baseline_section winget
-	# clang-cl is a Build Tools component (below); LLVM.LLVM installed it
-	# on no PATH (#181).
-	refute_output --partial '"LLVM.LLVM"'
-	assert_output --partial '"Microsoft.PowerShell"'
-	assert_output --partial '"Microsoft.VisualStudio.BuildTools"'
-	# gh: whose keys the sshd step authorizes, a default step there (#190).
-	assert_output --partial '"GitHub.cli"'
-	run _baseline_section msys2
-	assert_success
-	refute_output --partial "mingw-w64"
-}
-
-# The Build Tools id alone is the installer shell: the C++ workload clang-cl
-# links against (#67), and clang-cl itself, the component whose Developer
-# shell hook puts it on PATH (#181), are what its table declares, read the
-# way install-deps reads it.
-@test 'the winget baseline declares the C++ workload and clang-cl' {
-	# shellcheck disable=SC1091
-	source "${PROJECT_ROOT}/src/just_bashit/toml.sh"
-	local baseline
-	baseline=$(sed -n "/^read -r -d '' _BASELINE_TOML/,/^EOF/p" \
-		"${PROJECT_ROOT}/src/just_bashit/setup-system.sh" | sed 's/^\t//')
-	run toml_get_array baseline 'winget."Microsoft.VisualStudio.BuildTools"' \
-		vs_requires <<<"${baseline}"
-	assert_success
-	assert_output "Microsoft.VisualStudio.Workload.VCTools
-Microsoft.VisualStudio.Component.VC.Llvm.Clang"
-}
-
 # MSYS2's section has no compiler now, so an MSYS2 host (Windows uname,
 # pacman present) also runs the winget section for the native toolchain.
 _win_pkg_stubs() {
@@ -1169,26 +1089,6 @@ _win_pkg_stubs() {
 	printf '#!/bin/bash\necho "winget stub $*" >&2\nexit 0\n' >"${d}/winget"
 	chmod +x "${d}"/*
 	PATH="${d}:${PATH}"
-}
-
-@test 'deps on MSYS2 also installs the native toolchain with winget' {
-	_win_pkg_stubs
-	JB_UNAME_S=MINGW64_NT-10.0 run setup-system.sh -n -s deps
-	assert_success
-	assert_output --partial "installing packages from the native Windows toolchain (winget)"
-	assert_output --partial "--add Microsoft.VisualStudio.Component.VC.Llvm.Clang"
-	assert_output --partial "Microsoft.PowerShell"
-}
-
-# --yes reaches install-deps (#184): its Visual Studio modify would skip
-# rather than raise a UAC prompt, and the dry run says so.
-@test 'deps --yes hands --yes to install-deps: the modify never prompts' {
-	_win_pkg_stubs
-	JB_UNAME_S=MINGW64_NT-10.0 run setup-system.sh -y -n -s deps
-	assert_success
-	assert_output --partial "skipped under --yes: needs admin -- re-run from an admin PowerShell"
-	JB_UNAME_S=MINGW64_NT-10.0 run setup-system.sh -n -s deps
-	assert_output --partial "elevated, through a UAC prompt"
 }
 
 @test 'deps without pacman runs no second winget pass' {
@@ -1347,6 +1247,9 @@ _win_pkg_stubs() {
 	# shellcheck source=/dev/null
 	source "${src}/toml.sh"
 	for m in ${managers}; do
+		# winget is native Windows' (and WSL's Windows side): its baseline
+		# is setup-system.ps1's, not this bash script's.
+		[ "${m}" = winget ] && continue
 		pkgs=$(toml_get_array baseline "${m}" packages <<<"${baseline}")
 		[ -n "${pkgs}" ] || {
 			echo "no [baseline.${m}] packages in setup-system.sh" >&2
@@ -1982,17 +1885,6 @@ _sshd_stubs() {
 	assert [ ! -e "${CALLS}" ]
 }
 
-@test 'sshd: runs on native Windows (MSYS2), translating paths with cygpath' {
-	_sshd_stubs
-	echo "MINGW64_NT-10.0-26100 3.5.4" >"${JB_PROC_VERSION}"
-	# No wslpath on native Windows: the step must not need it.
-	mv "${STUBS}/wslpath" "${STUBS}/cygpath"
-	JB_UNAME_S=MINGW64_NT-10.0-26100 run setup-system.sh -s sshd --github-user octocat
-	assert_success
-	assert_output --partial "sshd:    ok (keys from github.com/octocat.keys)"
-	assert [ -r "${WINTEMP}/jb-windows-sshd/windows-sshd.ps1" ]
-}
-
 @test 'sshd: skipped with no GitHub user to take keys from' {
 	_sshd_stubs
 	run setup-system.sh -s sshd
@@ -2142,38 +2034,6 @@ C:\\Users\\tester\\AppData\\Local\\Temp\\jb-windows-sshd\\launch.ps1"
 	for lib in ${libs}; do
 		assert [ -r "${old}/${lib}" ]
 	done
-}
-
-# The sshd step turns MSYS path conversion off for its Windows programs, and
-# fetches windows-sshd.ps1 after it has: Git for Windows' curl is a Windows
-# program too, and given `-o /tmp/...` unconverted it failed to write
-# (curl: (23)), so every jbx run of the step on native Windows failed. The
-# curl stub refuses to run with conversion off, as that curl effectively did.
-@test 'sshd: windows-sshd.ps1 is fetched with MSYS path conversion on' {
-	_native_stubs
-	local old="${BATS_TEST_TMPDIR}/jbx-cache" mirror="${BATS_TEST_TMPDIR}/mirror" f
-	mkdir -p "${old}" "${mirror}"
-	cp "${PROJECT_ROOT}"/src/just_bashit/*.sh "${old}/"
-	cp "${PROJECT_ROOT}/src/just_bashit/windows-sshd.ps1" "${mirror}/"
-	cat >"${STUBS}/curl" <<-'EOF'
-		#!/bin/bash
-		if [ -n "${MSYS2_ARG_CONV_EXCL+x}${MSYS_NO_PATHCONV+x}" ]; then
-			echo "curl: (23) client returned ERROR on write" >&2
-			exit 23
-		fi
-		# Plays the fetch: copies the file:// URL (the last argument) to -o.
-		while [ $# -gt 1 ]; do
-			[ "$1" = -o ] && out="$2"
-			shift
-		done
-		cp "${1#file://}" "${out}"
-	EOF
-	chmod +x "${STUBS}/curl"
-	JB_JBS_BASE="file://${mirror}" run bash "${old}/setup-system.sh" -s sshd --github-user octocat
-	assert_success
-	refute_output --partial "windows-sshd.ps1 unavailable"
-	assert_output --partial "sshd:    ok (keys from github.com/octocat.keys)"
-	assert [ -r "${old}/windows-sshd.ps1" ]
 }
 
 # An admin ssh channel to this machine's own sshd: answers the probe as
@@ -2351,12 +2211,6 @@ _default_steps() {
 		sed -n 's/^ *steps: *//p'
 }
 
-@test 'sshd is a default step on native Windows' {
-	_native_stubs
-	run _default_steps
-	assert_output "deps,gh,folders,shell,ssh,sshd,git,tools,pwsh,claude"
-}
-
 @test 'sshd stays opt-in on Linux and from WSL' {
 	_sshd_stubs
 	run _default_steps
@@ -2364,15 +2218,6 @@ _default_steps() {
 	echo "Linux version 6.8.0-generic" >"${JB_PROC_VERSION}"
 	run _default_steps
 	assert_output "deps,gh,folders,shell,ssh,git,tools,pwsh,claude"
-}
-
-@test 'sshd: native Windows asks the elevated run for the ssh-agent service too' {
-	_native_stubs
-	run setup-system.sh -s sshd --github-user octocat
-	assert_success
-	run cat "${CALLS}"
-	assert_output --partial "-GitHubUser 'octocat' -PwshVersion '"
-	assert_output --partial " -SshAgent"
 }
 
 @test 'sshd: from WSL the agent is left alone' {
@@ -2384,123 +2229,10 @@ _default_steps() {
 	refute_output --partial "SshAgent"
 }
 
-@test 'agent: the box key is added with Windows ssh-add.exe' {
-	_native_stubs
-	run setup-system.sh -s sshd
-	assert_success
-	assert_output --partial "agent:   ok (box added to the Windows agent)"
-	run cat "${CALLS}.add"
-	assert_output "W:${HOME}/.ssh/box"
-}
-
-@test 'agent: a key already listed is not added again' {
-	_native_stubs
-	AGENT=has run setup-system.sh -s sshd
-	assert_success
-	assert_output --partial "agent:   ok (box already in the Windows agent)"
-	assert [ ! -e "${CALLS}.add" ]
-}
-
-@test 'agent: no running service is reported, nothing added' {
-	_native_stubs
-	AGENT=down run setup-system.sh -s sshd
-	assert_success
-	assert_output --partial "agent:   skipped (ssh-agent service not running)"
-	assert [ ! -e "${CALLS}.add" ]
-}
-
-@test 'agent: a passphrase key under --yes is reported, never prompted for' {
-	_native_stubs
-	PASSPHRASE=1 run setup-system.sh -y -s sshd
-	assert_success
-	assert_output --partial "agent:   skipped (passphrase key: run ssh-add 'W:${HOME}/.ssh/box')"
-	assert [ ! -e "${CALLS}.add" ]
-}
-
-@test 'agent: a failing ssh-add reports failure' {
-	_native_stubs
-	ADD_RC=1 run setup-system.sh -s sshd
-	assert_success
-	assert_output --partial "agent:   failed (ssh-add 'W:${HOME}/.ssh/box')"
-}
-
-@test 'agent: no box key is a skip' {
-	_native_stubs
-	rm -f "${HOME}/.ssh/box" "${HOME}/.ssh/box.pub"
-	run setup-system.sh -s sshd
-	assert_success
-	assert_output --partial "agent:   skipped (no key ${HOME}/.ssh/box)"
-	assert [ ! -e "${CALLS}.add" ]
-}
-
-@test 'agent: a dry run asks the agent nothing and adds nothing' {
-	_native_stubs
-	# An ssh-add that fails the test on any call at all, -l included.
-	printf '#!/bin/bash\necho called >>"%s"\n' "${CALLS}.add" >"${OPENSSH}/ssh-add.exe"
-	run setup-system.sh -n -s sshd
-	assert_success
-	assert_output --partial "would add W:${HOME}/.ssh/box to the Windows ssh-agent service"
-	assert_output --partial "agent:   ok (dry run)"
-	assert [ ! -e "${CALLS}.add" ]
-}
-
 # core.sshCommand (#190): Windows' own ssh.exe, the client that talks to the
 # Windows ssh-agent service. Decided on the GLOBAL value only: a system
 # gitconfig (Git for Windows' installer can set one) must not block it.
 _win_ssh="C:/Windows/System32/OpenSSH/ssh.exe"
-
-@test 'git step on native Windows points core.sshCommand at Windows ssh.exe' {
-	command -v git >/dev/null 2>&1 || skip "git not installed"
-	_native_stubs
-	run setup-system.sh -s git </dev/null
-	assert_success
-	assert_equal "$(git config --global --get core.sshCommand)" "${_win_ssh}"
-	assert_output --partial "git:     ok ("
-	assert_output --partial "; core.sshCommand set: ${_win_ssh})"
-}
-
-@test 'git step: a core.sshCommand in the system gitconfig does not block the global one' {
-	command -v git >/dev/null 2>&1 || skip "git not installed"
-	_native_stubs
-	printf '[core]\n\tsshCommand = ssh-from-the-installer\n' >"${BATS_TEST_TMPDIR}/system-gitconfig"
-	export GIT_CONFIG_SYSTEM="${BATS_TEST_TMPDIR}/system-gitconfig"
-	run setup-system.sh -s git </dev/null
-	assert_success
-	assert_equal "$(git config --global --get core.sshCommand)" "${_win_ssh}"
-	assert_output --partial "core.sshCommand set: ${_win_ssh}"
-}
-
-@test 'git step keeps and reports a global core.sshCommand of its own' {
-	command -v git >/dev/null 2>&1 || skip "git not installed"
-	_native_stubs
-	git config --global core.sshCommand "ssh -i mine"
-	run setup-system.sh -s git </dev/null
-	assert_success
-	assert_equal "$(git config --global --get core.sshCommand)" "ssh -i mine"
-	assert_output --partial "core.sshCommand kept: ssh -i mine"
-	assert_output --partial "; core.sshCommand kept: ssh -i mine)"
-}
-
-@test 'git step with no Windows ssh.exe sets nothing and says so' {
-	command -v git >/dev/null 2>&1 || skip "git not installed"
-	_native_stubs
-	rm -f "${OPENSSH}/ssh.exe"
-	run setup-system.sh -s git </dev/null
-	assert_success
-	run git config --global --get core.sshCommand
-	assert_failure
-	run setup-system.sh -s git </dev/null
-	assert_output --partial "; core.sshCommand not set: no ${_win_ssh})"
-}
-
-@test 'git step dry run names the core.sshCommand it would set, and sets none' {
-	command -v git >/dev/null 2>&1 || skip "git not installed"
-	_native_stubs
-	run setup-system.sh -n -s git </dev/null
-	assert_success
-	assert_output --partial "would run: git config --global core.sshCommand ${_win_ssh}"
-	assert [ ! -e "${HOME}/.gitconfig" ]
-}
 
 @test 'git step off native Windows sets no core.sshCommand' {
 	command -v git >/dev/null 2>&1 || skip "git not installed"
@@ -2775,28 +2507,6 @@ _tools_winget_stub() {
 	export JB_WINGET="${BATS_TEST_TMPDIR}/winget"
 }
 
-@test 'tools: a dry run on Windows names the winget install of uv' {
-	_tools_winget_stub
-	JB_UNAME_S=MINGW64_NT-10.0-26100 PATH="$(_path_without uv)" \
-		run setup-system.sh -n -s tools
-	assert_success
-	assert_output --partial "would run: ${JB_WINGET} install --id astral-sh.uv --exact --source winget"
-	refute [ -e "${BATS_TEST_TMPDIR}/winget.log" ]
-}
-
-@test "tools: uv from winget is used by this run and put on the caller's PATH" {
-	_tools_winget_stub
-	JB_UNAME_S=MINGW64_NT-10.0-26100 JB_INSTALLED_REPORT=1 JB_CALLER_APPLIES=1 \
-		PATH="$(_path_without uv)" run setup-system.sh -s tools
-	assert_success
-	assert_output --partial "uv installed in ${UV_LINKS}"
-	# The rest of the run finds it: the installed report reads its version.
-	assert_output --regexp "    uv +0\.13\.6 .*${UV_LINKS}/uv"
-	assert_output --partial "(${UV_LINKS} is not on this shell's PATH)"
-	run cat "${XDG_STATE_HOME:-${HOME}/.local/state}/just-bashit/reload"
-	assert_line "path ${UV_LINKS}"
-}
-
 # ---------------------------------------------------------------------------
 # claude on native Windows (#189). Anthropic's install.sh refuses a
 # MINGW/MSYS/CYGWIN uname, so there the step uses winget
@@ -2845,32 +2555,6 @@ _claude_win_stubs() {
 	CLAUDE_PATH="${BATS_TEST_TMPDIR}/cbin:$(_path_without claude)"
 }
 
-@test 'claude: a dry run on Windows names the winget install, not install.sh' {
-	_claude_win_stubs
-	JB_UNAME_S=MINGW64_NT-10.0-26100 PATH="${CLAUDE_PATH}" \
-		run setup-system.sh -n -s claude
-	assert_success
-	assert_output --partial "would run: ${JB_WINGET} install --id Anthropic.ClaudeCode --exact --source winget"
-	refute_output --partial "install.sh"
-	assert_output --partial "claude:  ok (dry run)"
-	refute [ -e "${BATS_TEST_TMPDIR}/winget.log" ]
-	refute [ -e "${BATS_TEST_TMPDIR}/curl.log" ]
-}
-
-@test "claude: winget's install is used by this run and put on the caller's PATH" {
-	_claude_win_stubs
-	JB_UNAME_S=MINGW64_NT-10.0-26100 JB_INSTALLED_REPORT=1 JB_CALLER_APPLIES=1 \
-		PATH="${CLAUDE_PATH}" run setup-system.sh -s claude
-	assert_success
-	assert_output --partial "claude installed in ${CLAUDE_LINKS}"
-	assert_output --partial "claude:  ok (installed)"
-	assert_output --regexp "    claude +2\.1\.302 .*${CLAUDE_LINKS}/claude"
-	assert_output --partial "(${CLAUDE_LINKS} is not on this shell's PATH)"
-	refute [ -e "${BATS_TEST_TMPDIR}/curl.log" ]
-	run cat "${XDG_STATE_HOME}/just-bashit/reload"
-	assert_line "path ${CLAUDE_LINKS}"
-}
-
 @test 'claude: off Windows the step still runs install.sh' {
 	_claude_win_stubs
 	JB_UNAME_S=Linux PATH="${CLAUDE_PATH}" run setup-system.sh -n -s claude
@@ -2903,41 +2587,6 @@ _claude_ps_stub() {
 		exec pwsh -NoProfile -Command "\$(cat '${BATS_TEST_TMPDIR}/prelude.ps1')\${cmd}"
 	EOF
 	chmod +x "${BATS_TEST_TMPDIR}/cbin/powershell"
-}
-
-@test 'claude: with no winget, a dry run names install.ps1 and the machine arch' {
-	_claude_win_stubs
-	_claude_ps_stub 'exit 0'
-	JB_UNAME_S=MINGW64_NT-10.0-26100 PATH="${CLAUDE_PATH}" \
-		run setup-system.sh -n -s claude
-	assert_success
-	assert_output --partial "would run: powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command"
-	assert_output --partial "windows-sshd.ps1'; \$env:PROCESSOR_ARCHITECTURE = @{ arm64 = 'ARM64'; x64 = 'AMD64' }[(Get-MachineArch)]; irm 'https://claude.ai/install.ps1' | iex"
-	refute [ -e "${BATS_TEST_TMPDIR}/powershell.log" ]
-	refute [ -e "${BATS_TEST_TMPDIR}/curl.log" ]
-}
-
-@test 'claude: install.ps1 sees the machine arch, not the emulated process' {
-	command -v pwsh >/dev/null 2>&1 || skip "pwsh not installed (setup-system -s pwsh)"
-	_claude_win_stubs
-	_claude_ps_stub 'Write-Output "install.ps1 saw $env:PROCESSOR_ARCHITECTURE"'
-	JB_UNAME_S=MINGW64_NT-10.0-26100 PATH="${CLAUDE_PATH}" \
-		run setup-system.sh -s claude
-	assert_success
-	assert_output --partial "install.ps1 saw ARM64"
-	assert_output --partial "claude:  ok (installed)"
-	refute [ -e "${BATS_TEST_TMPDIR}/curl.log" ]
-}
-
-@test 'claude: a failed install.ps1 is reported as failed' {
-	command -v pwsh >/dev/null 2>&1 || skip "pwsh not installed (setup-system -s pwsh)"
-	_claude_win_stubs
-	_claude_ps_stub 'exit 3'
-	JB_UNAME_S=MINGW64_NT-10.0-26100 PATH="${CLAUDE_PATH}" \
-		run setup-system.sh -s claude
-	assert_success
-	assert_output --partial "install.ps1, exit 3"
-	assert_output --partial "claude:  failed"
 }
 
 # ---------------------------------------------------------------------------
@@ -2988,66 +2637,6 @@ _folders_stubs() {
 	assert_success
 	assert_output --partial "folders: skipped (WSL: run it from Windows)"
 	refute [ -e "${BATS_TEST_TMPDIR}/powershell.log" ]
-}
-
-@test 'folders: on native Windows it runs windows-folders.ps1 beside get-jb.ps1 and relays its result' {
-	_folders_stubs 'Documents: moved 3 files to C:\Users\me\Documents' \
-		'result: ok (restored Documents; sign out to finish)'
-	JB_UNAME_S=MINGW64_NT-10.0-26100 PATH="${FOLDERS_PATH}" \
-		run setup-system.sh -s folders
-	assert_success
-	assert_line "    beside: get-jb.ps1"
-	assert_line '    Documents: moved 3 files to C:\Users\me\Documents'
-	assert_line "    folders: ok (restored Documents; sign out to finish)"
-	run cat "${BATS_TEST_TMPDIR}/powershell.log"
-	assert_output --regexp '^-NoProfile -NonInteractive -ExecutionPolicy Bypass -File .*windows-folders\.ps1$'
-}
-
-@test 'folders: a dry run passes -DryRun' {
-	_folders_stubs 'result: ok (would restore Documents) (dry run)'
-	JB_UNAME_S=MINGW64_NT-10.0-26100 PATH="${FOLDERS_PATH}" \
-		run setup-system.sh -n -s folders
-	assert_success
-	assert_output --partial "folders: ok (would restore Documents) (dry run)"
-	run cat "${BATS_TEST_TMPDIR}/powershell.log"
-	assert_output --regexp 'windows-folders\.ps1 -DryRun$'
-}
-
-@test 'folders: a run that ends with no result line is a failure' {
-	_folders_stubs 'something broke'
-	JB_UNAME_S=MINGW64_NT-10.0-26100 PATH="${FOLDERS_PATH}" \
-		run setup-system.sh -s folders
-	assert_success
-	assert_output --partial "    something broke"
-	assert_output --partial "folders: failed (windows-folders.ps1 gave no result; see above)"
-}
-
-@test 'folders: default on native Windows, and -x folders leaves it out' {
-	_folders_stubs 'result: ok (local)'
-	JB_UNAME_S=MINGW64_NT-10.0-26100 PATH="${FOLDERS_PATH}" \
-		run setup-system.sh -n -x deps,shell,ssh,sshd,git,tools,pwsh,claude
-	assert_success
-	assert_output --partial "folders: ok (local)"
-	rm -f "${BATS_TEST_TMPDIR}/powershell.log"
-	JB_UNAME_S=MINGW64_NT-10.0-26100 PATH="${FOLDERS_PATH}" \
-		run setup-system.sh -n -x folders,deps,ssh,sshd,git,tools,pwsh,claude
-	assert_success
-	refute_output --partial "folders —"
-	refute [ -e "${BATS_TEST_TMPDIR}/powershell.log" ]
-}
-
-# The real script through the step, Linux pwsh standing in for Windows
-# PowerShell: the key is the suite's absent scratch one, so nothing is
-# redirected.
-@test 'folders: the real windows-folders.ps1 runs through the step' {
-	command -v pwsh >/dev/null 2>&1 || skip "pwsh not installed (setup-system -s pwsh)"
-	_folders_stubs ''
-	printf '#!/usr/bin/env bash\nexec pwsh "$@"\n' >"${BATS_TEST_TMPDIR}/fbin/powershell"
-	JB_UNAME_S=MINGW64_NT-10.0-26100 PATH="${FOLDERS_PATH}" \
-		run setup-system.sh -s folders
-	assert_success
-	assert_line "    Documents: ok (not redirected)"
-	assert_line "    folders: ok (local)"
 }
 
 # ---------------------------------------------------------------------------
