@@ -19,7 +19,7 @@ _common_setup
 @test 'get-pkg-mgr returns a known package manager' {
 	run get-pkg-mgr
 	assert_success
-	assert_output --regexp '^(apt|pacman|brew|dnf|zypper|apk|msys2|winget)$'
+	assert_output --regexp '^(apt|pacman|brew|dnf|zypper|apk)$'
 }
 
 @test 'get-pkg-mgr matches running OS' {
@@ -41,11 +41,6 @@ _common_setup
 		*suse*) assert_output 'zypper' ;;
 		*alpine*) assert_output 'apk' ;;
 		esac
-		;;
-	MINGW* | MSYS* | CYGWIN*)
-		# pacman is what separates MSYS2 from Git Bash; every runner that
-		# reaches this arm is MSYS2 and has it.
-		assert_output 'msys2'
 		;;
 	esac
 }
@@ -75,7 +70,6 @@ _common_setup
 	dnf) pkg="bash" ;;
 	zypper) pkg="bash" ;;
 	apk) pkg="bash" ;;
-	msys2) pkg="bash" ;;
 	*) skip "unknown PM ${pm}" ;;
 	esac
 	run get-pkg-version "${pm}" "${pkg}"
@@ -103,15 +97,6 @@ _common_setup
 		skip "pacman not available"
 	fi
 	run get-pkg-version pacman bash
-	assert_success
-	assert [ -n "${output}" ]
-}
-
-@test 'get-pkg-version msys2 uses pacman backend' {
-	if ! command -v pacman >/dev/null 2>&1; then
-		skip "pacman not available"
-	fi
-	run get-pkg-version msys2 bash
 	assert_success
 	assert [ -n "${output}" ]
 }
@@ -182,49 +167,6 @@ _stub_exe() {
 	PATH="${d}:${PATH}" run winget-bin
 	assert_success
 	assert_output 'winget'
-}
-
-@test 'get-pkg-mgr picks msys2 on Windows when pacman is there' {
-	local d
-	d="$(_empty_path_dir)"
-	printf '#!/bin/sh\nexit 0\n' >"${d}/pacman"
-	chmod +x "${d}/pacman"
-	export JB_UNAME_S="MINGW64_NT-10.0-22631"
-	# Saved and put back rather than exported: bats' own teardown runs `rm`
-	# after the test body, and a PATH left empty takes coreutils with it.
-	local saved="${PATH}"
-	PATH="${d}"
-	run get-pkg-mgr
-	PATH="${saved}"
-	assert_success
-	assert_output 'msys2'
-}
-
-@test 'get-pkg-mgr picks winget on Windows without pacman' {
-	local d stub
-	d="$(_empty_path_dir)"
-	stub="$(_stub_exe winget-probe)"
-	export JB_UNAME_S="MINGW64_NT-10.0-22631"
-	export JB_WINGET="${stub}"
-	local saved="${PATH}"
-	PATH="${d}"
-	run get-pkg-mgr
-	PATH="${saved}"
-	assert_success
-	assert_output 'winget'
-}
-
-@test 'get-pkg-mgr falls back to msys2 when neither is there' {
-	local d
-	d="$(_empty_path_dir)"
-	export JB_UNAME_S="MINGW64_NT-10.0-22631"
-	export JB_WINGET=""
-	local saved="${PATH}"
-	PATH="${d}"
-	run get-pkg-mgr
-	PATH="${saved}"
-	assert_success
-	assert_output 'msys2'
 }
 
 @test 'get-pkg-version winget reads the version beside the matching id' {
@@ -310,52 +252,6 @@ _uv_setup() {
 	export JB_WINGET="${BATS_TEST_TMPDIR}/winget"
 }
 
-@test 'install-uv on Windows installs astral-sh.uv through winget' {
-	_uv_setup
-	export JB_UNAME_S="MINGW64_NT-10.0-26100"
-	run install-uv
-	assert_success
-	assert_output "${UV_LINKS}"
-	run grep -c '^install --id astral-sh.uv --exact --source winget --silent' "${WINGET_LOG}"
-	assert_output 1
-	# astral's installer was never fetched.
-	run grep -c 'install.sh' "${JB_FIXTURES_LOG}"
-	assert_output 0
-}
-
-@test 'install-uv on Windows does not reinstall what winget lists' {
-	_uv_setup
-	export JB_UNAME_S="MSYS_NT-10.0-26100"
-	mkdir -p "${UV_LINKS}"
-	printf '#!/bin/sh\n' >"${UV_LINKS}/uv"
-	chmod +x "${UV_LINKS}/uv"
-	run install-uv
-	assert_success
-	assert_output "${UV_LINKS}"
-	run grep -c '^install' "${WINGET_LOG}"
-	assert_output 0
-}
-
-@test 'install-uv on Windows without winget runs install.sh' {
-	_uv_setup
-	export JB_UNAME_S="MINGW64_NT-10.0-26100" JB_WINGET=""
-	run install-uv
-	assert_success
-	assert_output "${HOME}/.local/bin"
-	run grep -c '^https://astral.sh/uv/install.sh$' "${JB_FIXTURES_LOG}"
-	assert_output 1
-}
-
-@test 'install-uv falls back to install.sh when winget fails, and says so' {
-	_uv_setup
-	export JB_UNAME_S="MINGW64_NT-10.0-26100"
-	touch "${BATS_TEST_TMPDIR}/winget-fails"
-	install-uv >"${BATS_TEST_TMPDIR}/out" 2>"${BATS_TEST_TMPDIR}/err"
-	assert_equal "$(<"${BATS_TEST_TMPDIR}/out")" "${HOME}/.local/bin"
-	run grep -c 'winget did not install astral-sh.uv' "${BATS_TEST_TMPDIR}/err"
-	assert_output 1
-}
-
 @test 'install-uv off Windows runs install.sh, never winget' {
 	_uv_setup
 	export JB_UNAME_S="Linux"
@@ -373,15 +269,6 @@ _uv_setup() {
 	assert_output --partial "needs awk"
 	run grep -c 'install.sh' "${JB_FIXTURES_LOG}"
 	assert_output 0
-}
-
-@test 'install-uv -n prints the winget command on Windows and runs nothing' {
-	_uv_setup
-	export JB_UNAME_S="MINGW64_NT-10.0-26100"
-	IFS=$'\n\t' run install-uv -n
-	assert_success
-	assert_output "${JB_WINGET} install --id astral-sh.uv --exact --source winget --silent --accept-package-agreements --accept-source-agreements --disable-interactivity"
-	refute [ -e "${WINGET_LOG}" ]
 }
 
 @test 'install-uv -n prints the install.sh line off Windows' {
@@ -411,4 +298,15 @@ _uv_setup() {
 	assert_success
 	run grep -c -- '--insecure' "${BATS_TEST_TMPDIR}/curl-args"
 	assert_output 0
+}
+
+@test 'get-pkg-mgr refuses native Windows, naming PowerShell and WSL' {
+	local u
+	for u in MINGW64_NT-10.0-26100 MSYS_NT-10.0-26100 CYGWIN_NT-10.0; do
+		JB_UNAME_S="${u}" run get-pkg-mgr
+		assert_failure
+		assert_output --partial "not supported"
+		assert_output --partial "get-jb.ps1"
+		assert_output --partial "WSL"
+	done
 }
