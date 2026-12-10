@@ -38,6 +38,15 @@
 
 ### Changed
 
+- **The docs lead with three operating systems.** The README, the home
+    page, Getting Started and `setup-system` give Windows (native
+    PowerShell, no bash), Linux and macOS each an install path, with the
+    macOS verification status in
+    [#272](https://github.com/just-buildit/just-bashit/issues/272). The
+    docs, the README and the site config no longer name MSYS2, UCRT64,
+    MinGW, Git Bash or Cygwin, and a lint check
+    (`test/msys2-ratchet.bats`) holds them at zero.
+
 - **`setup-system` installs gh from GitHub's release.** A new `gh` step,
     after `deps`, downloads the pinned gh release for this machine, checks
     it against a SHA-256 pinned in the script (one per OS and

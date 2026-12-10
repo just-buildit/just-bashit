@@ -42,3 +42,47 @@ _shipped_bash() {
 	done < <(_shipped_bash)
 	[[ -z ${bad} ]] || fail "native Windows is PowerShell; these bash files still name a retired platform:"$'\n'"${bad}"
 }
+
+# --- the docs: zero ------------------------------------------------------------
+
+DOCS_PATTERN='ucrt|msys|mingw|git[[:space:]-]*bash|cygwin|cygpath'
+
+# _docs_files -- every text file of the site and the README, relative to the
+# project root: docs/ (but not its changelog), README.md and the site config.
+_docs_files() {
+	local f
+	cd "${PROJECT_ROOT}" || return 1
+	find docs -type f \( -name '*.md' -o -name '*.txt' -o -name '*.yml' \
+		-o -name '*.yaml' -o -name '*.toml' -o -name '*.html' \) |
+		grep -vxF docs/changelog.md | sort
+	for f in README.md zensical.toml mkdocs.yml; do
+		[[ -f ${f} ]] && printf '%s\n' "${f}"
+	done
+	return 0
+}
+
+@test 'msys2 ratchet: the docs scan reads the README, the site config and the docs' {
+	local files
+	files="$(_docs_files)"
+	grep -qxF README.md <<<"${files}"
+	grep -qxF docs/index.md <<<"${files}"
+	grep -qxF docs/setup-system.md <<<"${files}"
+	grep -qxF zensical.toml <<<"${files}"
+	# Not `! grep`: a negated command that is not the last one never fails a
+	# bats test (shellcheck SC2314), so the exclusion would be asserted by nothing.
+	if grep -qxF docs/changelog.md <<<"${files}"; then
+		fail "docs/changelog.md is history and must not be scanned"
+	fi
+}
+
+@test 'msys2 ratchet: the docs and README name no MSYS2, UCRT, MinGW, Git Bash or Cygwin' {
+	local f hits bad=""
+	while IFS= read -r f; do
+		# Folded to one line first: mdformat wraps prose, so a phrase can
+		# break across a line ("Git" / "Bash") and a per-line grep misses it.
+		# The line number is lost, so the hit is shown with its context.
+		hits="$(tr '\n' ' ' <"${PROJECT_ROOT}/${f}" | grep -oiE ".{0,30}(${DOCS_PATTERN}).{0,30}" || true)"
+		[[ -z ${hits} ]] || bad+="${f}:"$'\n'"${hits}"$'\n'
+	done < <(_docs_files)
+	[[ -z ${bad} ]] || fail "docs must not name MSYS2, UCRT64, MinGW, Git Bash or Cygwin (history goes in the changelog):"$'\n'"${bad}"
+}

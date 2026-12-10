@@ -452,9 +452,9 @@ ______________________________________________________________________
 
 Windows has one section, `winget`: the software a machine is set *up* with —
 a compiler toolchain, Python, Git, the GitHub CLI. Native Windows has no bash,
-so it is read by `install-deps.ps1` (below); from WSL, `install-deps.sh -s winget` installs the same ids on the Windows side. MSYS2 (`pacman` in a UCRT64
-shell) is no longer a supported path: a project builds on Windows with
-clang-cl from the Visual Studio Build Tools, which a `winget` table installs.
+so it is read by `install-deps.ps1` (below); from WSL, `install-deps.sh -s winget` installs the same ids on the Windows side. A project builds on Windows
+with clang-cl from the Visual Studio Build Tools, which a `winget` table
+installs.
 
 ### `winget` — installs, natively
 
@@ -632,7 +632,7 @@ The package manager is inferred from `/etc/os-release` on Linux and
 | `suse`                                      | `zypper`                           |
 | `alpine`                                    | `apk`                              |
 | Darwin (`uname`)                            | `brew`                             |
-| MINGW / MSYS / CYGWIN (`uname`)             | refused, naming PowerShell and WSL |
+| a bash on native Windows (`*_NT-*` uname)   | refused, naming PowerShell and WSL |
 
 If detection fails, use `--section` to specify the package manager explicitly.
 

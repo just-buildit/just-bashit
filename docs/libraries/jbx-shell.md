@@ -65,13 +65,12 @@ fi
 
 ### From PowerShell
 
-PowerShell's `jbx` function (from `get-jb.ps1`) sets both variables too, with
-a temp file of its own as the marker. Once bash exits it puts each `path` line
-on `$env:PATH`, translated by `cygpath -w` into a Windows path; `profile` and
-`bashrc` lines are bash's and are ignored. It also exports `JB_CALLER=pwsh`,
-and `setup-system` gives it advice that fits a PowerShell window
-([closing advice](../setup-system.md#the-closing-advice)). A PowerShell script
-jbx runs in the session sets `$env:PATH` itself.
+PowerShell's `jbx` function (from `get-jb.ps1`) runs the native
+`just-runit.ps1`, which sets `JB_RELOAD_MARKER` to a temp file of its own and
+exports `JB_CALLER=pwsh`. The PowerShell script it runs is a child process, so
+it appends `path DIR` lines to the marker (`update-path.ps1` and
+`setup-system.ps1` do), and once the script exits `jbx` puts each directory on
+`$env:PATH`; `profile` and `bashrc` lines are bash's and are ignored.
 
 ## jb_reload_marker
 

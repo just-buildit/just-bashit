@@ -8,13 +8,23 @@ hide:
 
 <p class="jb-tagline">One curl. Any machine. Your shell.</p>
 
-<p class="jb-lede">Turns a bare Linux, macOS or WSL box into a dev box,
-taking only the parts you choose.</p>
+<p class="jb-lede">Turns a bare Windows, Linux or macOS box into a dev box,
+taking only the parts you choose. Native Windows is first-class: PowerShell
+only, no bash.</p>
 
-```bash
-. <(curl -sSL https://just-buildit.github.io/get-jb.sh)   # jbx, in this shell
-jbx setup-system --dry-run                                # the plan, no changes
-```
+=== "Windows (native)"
+
+    ```powershell
+    irm https://just-buildit.github.io/get-jb.ps1 | iex   # jbx, as a PowerShell function
+    jbx setup-system -DryRun                              # the plan, no changes
+    ```
+
+=== "Linux, macOS, WSL"
+
+    ```bash
+    . <(curl -sSL https://just-buildit.github.io/get-jb.sh)   # jbx, in this shell
+    jbx setup-system --dry-run                                # the plan, no changes
+    ```
 
 <div class="jb-cards">
   <div class="jb-card">
@@ -35,7 +45,8 @@ jbx setup-system --dry-run                                # the plan, no changes
   <div class="jb-card">
     <h3>Bash you can trust</h3>
     <p>shellcheck-clean, shfmt-formatted, and 500+ bats tests on Debian,
-    Arch, Fedora, Alpine, macOS and Windows for every change.</p>
+    Arch, Fedora, Alpine and macOS, plus a native PowerShell suite on
+    Windows (pwsh 7 and Windows PowerShell 5.1), for every change.</p>
     <a href="https://github.com/just-buildit/just-bashit/actions/workflows/ci.yml">CI &rarr;</a>
   </div>
 </div>
@@ -52,13 +63,23 @@ jbx setup-system --dry-run                                # the plan, no changes
 
 ## Quick Start
 
-Get `jbx` on any Linux, macOS or WSL box (only `bash` and `curl` needed),
-then read the plan before anything changes:
+Get `jbx` on Windows (PowerShell 5.1 or 7, nothing else needed) or on any
+Linux, macOS or WSL box (only `bash` and `curl` needed), then read the plan
+before anything changes:
 
-```bash
-. <(curl -sSL https://just-buildit.github.io/get-jb.sh)   # jbx, in this shell
-jbx setup-system --dry-run                                # the plan, no changes
-```
+=== "Windows (native)"
+
+    ```powershell
+    irm https://just-buildit.github.io/get-jb.ps1 | iex   # jbx, as a PowerShell function
+    jbx setup-system -DryRun                              # the plan, no changes
+    ```
+
+=== "Linux, macOS, WSL"
+
+    ```bash
+    . <(curl -sSL https://just-buildit.github.io/get-jb.sh)   # jbx, in this shell
+    jbx setup-system --dry-run                                # the plan, no changes
+    ```
 
 Then take the lot, or just the parts you want:
 
@@ -135,7 +156,7 @@ Tested on every release across six platforms:
 | Fedora (latest)       | dnf             |
 | Alpine Linux (latest) | apk             |
 | macOS (latest)        | brew            |
-| Windows (MSYS2 bash)  | winget          |
+| Windows (native pwsh) | winget          |
 
 ## Templates
 
