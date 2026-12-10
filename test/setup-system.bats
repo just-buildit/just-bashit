@@ -1683,11 +1683,12 @@ EOF
 	local t="${BATS_TEST_TMPDIR}/gh"
 	_gh_fixture "${t}" ""
 	run env PATH="${t}/stubs:${PATH}" GH_FIXTURE="${t}" JB_GH=jb-test-gh \
-		JB_GH_SHA256="${GH_DIGEST}" \
+		JB_GH_BASE=http://fixture.invalid/gh JB_GH_SHA256="${GH_DIGEST}" \
 		JB_UNAME_S=Linux JB_UNAME_M=x86_64 JB_GH_DIR="${t}/bin" \
 		setup-system.sh -s gh
 	assert_success
 	assert_output --partial "gh:      ok (2.106.1, ${t}/bin/gh)"
+	assert_output --partial "using JB_GH_SHA256 instead of the pinned digest"
 	run "${t}/bin/gh" --version
 	assert_output --partial "fixture"
 }
@@ -1697,6 +1698,7 @@ EOF
 	local t="${BATS_TEST_TMPDIR}/gh-bad"
 	_gh_fixture "${t}" ""
 	run env PATH="${t}/stubs:${PATH}" GH_FIXTURE="${t}" JB_GH=jb-test-gh \
+		JB_GH_BASE=http://fixture.invalid/gh \
 		JB_GH_SHA256=0000000000000000000000000000000000000000000000000000000000000000 \
 		JB_UNAME_S=Linux JB_UNAME_M=x86_64 JB_GH_DIR="${t}/bin" \
 		setup-system.sh -s gh
@@ -1705,6 +1707,26 @@ EOF
 	assert_output --partial "gh:      failed"
 	assert [ ! -e "${t}/bin/gh" ]
 	assert [ ! -e "${t}/tar-ran" ]
+}
+
+# JB_GH_SHA256 is honored only for a non-default JB_GH_BASE: against GitHub's
+# own release URL (unset, or set to it) a matching override is ignored, and
+# the embedded digest refuses the fixture.
+@test 'gh step ignores JB_GH_SHA256 when downloading from the real release' {
+	local t="${BATS_TEST_TMPDIR}/gh-real" base
+	_gh_fixture "${t}" ""
+	for base in "" "https://github.com/cli/cli/releases/download"; do
+		rm -rf "${t}/bin" "${t}/tar-ran"
+		run env PATH="${t}/stubs:${PATH}" GH_FIXTURE="${t}" JB_GH=jb-test-gh \
+			${base:+JB_GH_BASE="${base}"} JB_GH_SHA256="${GH_DIGEST}" \
+			JB_UNAME_S=Linux JB_UNAME_M=x86_64 JB_GH_DIR="${t}/bin" \
+			setup-system.sh -s gh
+		assert_success
+		assert_output --partial "does not match the pinned SHA-256"
+		refute_output --partial "using JB_GH_SHA256"
+		assert [ ! -e "${t}/bin/gh" ]
+		assert [ ! -e "${t}/tar-ran" ]
+	done
 }
 
 # The digests embedded in the script are the ones consulted: with no
