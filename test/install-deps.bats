@@ -1598,6 +1598,11 @@ _help_supported_block() {
 		if [[ ${pm} != winget ]]; then
 			grep -q "One of: .*${pm}" "${PROJECT_ROOT}/src/just_bashit/pkg.sh" ||
 				fail "'${pm}' is missing from get-pkg-mgr's help"
+		else
+			# And the help must NOT claim it can print winget, so the claim
+			# cannot creep back in silently.
+			! grep -qE "One of: .*winget" "${PROJECT_ROOT}/src/just_bashit/pkg.sh" ||
+				fail "get-pkg-mgr's help names winget, which it never prints (-s selects it)"
 		fi
 		# A ROW of the manager table, anchored, not a mention in prose.
 		grep -qE "^\| \`${pm}\`" \
