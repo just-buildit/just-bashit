@@ -15,6 +15,17 @@
     shipped: CI runs `sshd -t` on the config from the pinned Win32-OpenSSH
     7.7, 7.9, 8.1 and 8.6 builds, so no minimum version applies.
 
+### Removed
+
+- **The bash scripts no longer run on MSYS2, Git Bash or Cygwin.** Native
+    Windows is PowerShell (`get-jb.ps1`, `setup-system.ps1`,
+    `update-path.ps1`, `just-runit.ps1`); bash runs on Linux, macOS and
+    WSL. On a Windows bash, `pkg.sh` now says what to run instead. The
+    `msys2` package-manager section is gone from `bootstrap.toml` and
+    `template.toml`, and the Windows baseline is declared once, in
+    `setup-system.ps1`. A test holds the bash scripts at zero mentions of
+    MSYS2, MinGW, Cygwin, cygpath and ucrt64.
+
 ### Changed
 
 - **`setup-system` installs gh from GitHub's release.** A new `gh` step,
