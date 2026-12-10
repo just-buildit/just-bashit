@@ -6,7 +6,8 @@
 
 - **`setup-system` installs gh from GitHub's release.** A new `gh` step,
     after `deps`, downloads the pinned gh release for this machine, checks
-    it against the release's checksum file, and installs it to
+    it against a SHA-256 pinned in the script (one per OS and
+    architecture; no checksum file is fetched), and installs it to
     `~/.local/bin` with no sudo. A gh already on PATH is left alone, and
     native Windows keeps winget's.
 
