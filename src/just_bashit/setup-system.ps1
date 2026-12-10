@@ -225,8 +225,8 @@ function Invoke-DepsStep {
         $r = Invoke-Child -Script $installer -Arguments (@('-File', 'bootstrap.toml') + $flags)
         # 2 is "no [GROUP.winget] packages": a repo that declares only Linux
         # tables has nothing for Windows to do, which is not a failure.
-        if ($r.Code -eq 1) {
-            Add-Result 'deps:    failed (bootstrap.toml; see above)'
+        if ($r.Code -notin 0, 2) {
+            Add-Result "deps:    failed (bootstrap.toml install exited $($r.Code); see above)"
             return
         }
     }
@@ -244,9 +244,9 @@ function Invoke-FoldersStep {
 }
 
 function Test-JbGitHubKey {
-    # Ask GitHub whether it accepts this key. A passphrase key that is not
-    # in the agent cannot be tested unattended, and says so rather than
-    # reporting a rejection it did not get.
+    # Ask GitHub whether it accepts this key, unattended (BatchMode). A
+    # refusal is either "not registered" or "a passphrase key the agent does
+    # not hold"; the two look the same from here, so the message names both.
     param([string]$Key)
     if ($env:JB_SSH_GITHUB_CHECK -eq '0') { return }
     if ($DryRun) { Write-Info "would test $Key against git@github.com"; return }
@@ -259,8 +259,8 @@ function Test-JbGitHubKey {
         Write-Info "GitHub accepts $Key (account $($Matches[1]))"
         Add-Result "github:  ok ($name authenticates as $($Matches[1]))"
     } elseif ($out -match 'Permission denied') {
-        Write-Warn "GitHub does not accept $Key; add it: gh ssh-key add $Key.pub --title '$name'"
-        Add-Result "github:  NOT registered (gh ssh-key add $Key.pub --title '$name')"
+        Write-Warn "GitHub did not accept $Key (not registered, or a passphrase key the agent does not hold); to register: gh ssh-key add $Key.pub --title '$name'"
+        Add-Result "github:  NOT confirmed (not registered? gh ssh-key add $Key.pub --title '$name')"
     } else {
         Add-Result 'github:  not tested (github.com unreachable over ssh)'
     }
@@ -429,7 +429,11 @@ function Invoke-SshdStep {
     # string would cross three quoting rules (this script's, Start-Process's
     # argument list, and the new process's own). An elevated process cannot
     # be relied on to read a \\wsl.localhost path, so the copy is local.
-    $work = Join-Path ([IO.Path]::GetTempPath()) 'jb-windows-sshd'
+    # A fresh, unpredictably named directory each run, not a fixed one a
+    # process could be waiting to write into between the copy and the
+    # elevated run. It narrows the window; it is not a boundary against a
+    # hostile process of the same user, which could still race it.
+    $work = Join-Path ([IO.Path]::GetTempPath()) ('jb-windows-sshd-' + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Force -Path $work | Out-Null
     Copy-Item -LiteralPath $script -Destination (Join-Path $work 'windows-sshd.ps1') -Force
     $log = Join-Path $work 'log.txt'
@@ -480,6 +484,7 @@ exit $p.ExitCode
     } else {
         Add-Result 'sshd:    failed (see the log above)'
     }
+    Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
     # Whatever became of the server: the agent service may already be
     # running from an earlier run, and the key belongs in it either way.
     Add-JbAgentKey
@@ -568,10 +573,24 @@ function Invoke-GitStep {
         # Forward slashes: git hands core.sshCommand to a shell, which eats
         # backslashes.
         $value = $ssh -replace '\\', '/'
+        if ($value -match '\s') { $value = "'$value'" }
         Write-JbGitConfig -Key core.sshCommand -Value $value
         $note = "core.sshCommand set: $value"
     }
     Add-Result "git:     ok ($set default(s) set, $who identity value(s) set; $note)"
+}
+
+function Add-JbWingetLinkDir {
+    # winget links a portable package into its Links directory and adds it
+    # to the USER path, which this process (and the session that ran it)
+    # predates. Put it on this process's PATH, and tell the calling session
+    # through the reload marker just-runit set, so `uv` and `claude` work in
+    # it without a new window.
+    $links = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Links'
+    if ($env:PATH -notlike "*$links*") { $env:PATH = "$links;$env:PATH" }
+    if ($env:JB_RELOAD_MARKER) {
+        Add-Content -LiteralPath $env:JB_RELOAD_MARKER -Value "path $links"
+    }
 }
 
 function Invoke-ToolsStep {
@@ -591,8 +610,12 @@ function Invoke-ToolsStep {
             & $winget install --id astral-sh.uv @(Get-JbWingetFlag) | Out-Host
             # winget links a portable package into its Links directory and
             # adds it to the USER path, which this process predates.
-            $links = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Links'
-            if ($env:PATH -notlike "*$links*") { $env:PATH = "$links;$env:PATH" }
+            Add-JbWingetLinkDir
+            if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
+                Write-Warn 'winget did not install uv'
+                Add-Result 'tools:   failed (uv not installed)'
+                return
+            }
         }
     }
     if ((Test-Path -LiteralPath '.pre-commit-config.yaml') -and (Test-Path -LiteralPath '.git')) {
@@ -649,6 +672,7 @@ function Invoke-ClaudeStep {
         }
         & $winget install --id $id @(Get-JbWingetFlag) | Out-Host
         if (Test-JbWingetInstalled -Winget $winget -Id $id) {
+            Add-JbWingetLinkDir
             Write-Info "run 'claude' to sign in"
             Add-Result 'claude:  ok (installed)'
             return
