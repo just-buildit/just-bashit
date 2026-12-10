@@ -640,9 +640,10 @@ _stub_gh_state() { # auth_rc [needs_scope] [has_key] -> stub dir, printed
 }
 
 # Not signed in, at a terminal, without --yes: gh signs in (the browser flow
-# is the stub's `auth login`), then the key is added. script(1) gives the
-# step the terminal it asks for; ssh-keygen is wrapped to take an empty
-# passphrase, since nothing can type one.
+# is the stub's `auth login`), then the key is added. _tty (common-setup:
+# script(1), util-linux's or macOS's BSD one) gives the step the terminal it
+# asks for; ssh-keygen is wrapped to take an empty passphrase, since nothing
+# can type one.
 @test 'ssh step: signs in with gh at a terminal, then adds the key' {
 	command -v ssh-keygen >/dev/null 2>&1 || skip "ssh-keygen not installed"
 	command -v script >/dev/null 2>&1 || skip "script(1) not installed"
@@ -652,7 +653,8 @@ _stub_gh_state() { # auth_rc [needs_scope] [has_key] -> stub dir, printed
 	printf '#!/usr/bin/env bash\nexec "%s" -q -N "" "$@"\n' "${real}" \
 		>"${d}/ssh-keygen"
 	chmod +x "${d}/ssh-keygen"
-	run script -qec "env PATH='${d}:${PATH}' HOSTNAME=fakebox ${PROJECT_ROOT}/src/just_bashit/setup-system.sh -s ssh" /dev/null
+	run _tty env PATH="${d}:${PATH}" HOSTNAME=fakebox \
+		"${PROJECT_ROOT}/src/just_bashit/setup-system.sh" -s ssh
 	assert_success
 	assert_output --partial "signing in to GitHub"
 	assert_output --partial "added ${HOME}/.ssh/fakebox.pub to GitHub as 'fakebox'"

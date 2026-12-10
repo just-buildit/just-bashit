@@ -127,18 +127,6 @@ _spy() {
 	PATH="${SPY}/bin:${PATH}"
 }
 
-# _tty CMD... -- run CMD with stdin and stdout on a real pseudo-terminal,
-# by script(1): util-linux's on Linux and MSYS2, the BSD one on macOS.
-_tty() {
-	local cmd
-	printf -v cmd '%q ' "$@"
-	if script --version 2>/dev/null | grep -q util-linux; then
-		SHELL="$(command -v bash)" script -qec "${cmd}" /dev/null
-	else
-		script -q /dev/null "$@"
-	fi
-}
-
 # _tty_type INPUT CMD... -- as _tty, and type INPUT once CMD's read is
 # actually waiting, the way a person would. Prints the terminal's
 # transcript, which script(1) writes to stdout as it goes -- so the writer
