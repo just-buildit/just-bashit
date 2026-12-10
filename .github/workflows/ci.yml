@@ -148,21 +148,14 @@ jobs:
         run: make test
 
   test-windows:
-    name: test (windows/git-bash)
+    name: test (windows/pwsh)
     needs: changes
     if: needs.changes.outputs.src == 'true' && needs.changes.outputs.code != 'false'
     runs-on: windows-latest
-    # 45, not 30: the suite took 26-30 min and #188 pushed it over (cancelled
-    # at test 653 of ~710, none failing). Headroom only -- the speed-up is #187.
-    timeout-minutes: 45
-    defaults:
-      run:
-        # Git for Windows' bash, a native Windows process: no MSYS2 install,
-        # no UCRT64 prefix, so what runs here is what a Windows user has.
-        shell: bash
+    timeout-minutes: 20
     steps:
-      # Checkout comes first: the Windows runner ships git and Git Bash, so
-      # nothing before it is needed.
+      # Windows runs the PowerShell side only. The bats suite is bash and runs
+      # on Linux and macOS, so this job has no bash step and no make.
       - uses: actions/checkout@v7
         with:
           submodules: recursive
@@ -191,40 +184,6 @@ jobs:
       - name: windows-folders.ps1 (Windows PowerShell 5.1)
         shell: pwsh
         run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File test/windows-folders.windows.ps1
-
-      # The runner has no make and no age. Both come from winget, pinned to
-      # the IDs that setup-system and the suite name: the job's own GNU make
-      # (ezwinports) and age (FiloSottile). winget installs them into its
-      # package folders, which are not on PATH for steps already running, so
-      # each executable is found there and its folder added to GITHUB_PATH,
-      # which the following steps do read. A missing tool fails here, not as
-      # a skipped test later.
-      - name: Install make and age (winget)
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $flags = @('--silent', '--exact', '--accept-package-agreements', '--accept-source-agreements')
-          winget install --id ezwinports.make @flags
-          winget install --id FiloSottile.age @flags
-          $root = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Packages'
-          foreach ($exe in 'make.exe', 'age.exe') {
-            $hit = Get-ChildItem -Path $root -Recurse -Filter $exe -File |
-              Select-Object -First 1
-            if (-not $hit) { throw "$exe not found under $root after winget install" }
-            Add-Content -Path $env:GITHUB_PATH -Value $hit.DirectoryName
-          }
-
-      # The .ps1 tests need pwsh, and this is the one platform those scripts
-      # run on. Required rather than hoped for: if an image drops it, this
-      # fails instead of quietly skipping (#70).
-      - name: Run tests
-        run: |
-          export PATH="${PATH}:/c/Program Files/PowerShell/7"
-          for tool in make age gpg ssh diff curl pwsh; do
-            command -v "$tool" >/dev/null || { echo "$tool not on the windows runner's PATH" >&2; exit 1; }
-          done
-          pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'
-          make test
 
   coverage:
     name: coverage

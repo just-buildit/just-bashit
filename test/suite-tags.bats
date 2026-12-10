@@ -5,7 +5,7 @@ _common_setup
 # ---------------------------------------------------------------------------
 # `make test` leaves out the bats files tagged `lint`, and `make lint` runs
 # them. A lint-tagged file tests a gate that needs python3, which the
-# portability matrix's images (debian, arch, alpine, windows/git-bash)
+# portability matrix's images (debian, arch, alpine)
 # deliberately lack: run there, it failed on `python3: No such file or
 # directory` (just-bashit#258). This file runs in the matrix, so it is what
 # notices when the suite's filter stops excluding them.
@@ -18,10 +18,7 @@ _common_setup
 	run env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u BATS_ARGS make -s -C "${PROJECT_ROOT}" \
 		--no-print-directory -n test
 	assert_success
-	# The suite is named by its absolute path (see BATS_SUITE in the
-	# Makefile), so the assertion takes the path from PROJECT_ROOT rather
-	# than the literal word `test`.
-	assert_output --partial "--filter-tags '!lint' ${PROJECT_ROOT}/test"
+	assert_output --partial "--filter-tags '!lint' test"
 }
 
 @test 'the lint-tagged files are exactly the ones make lint runs' {
