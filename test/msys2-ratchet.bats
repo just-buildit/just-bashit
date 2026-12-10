@@ -34,7 +34,10 @@ _shipped_bash() {
 # would pass every comparison below.
 _count() {
 	local f="${PROJECT_ROOT}/src/just_bashit/${1}" n
-	[[ -f ${f} ]] || { echo "ratchet: no such file ${f}" >&2; return 1; }
+	[[ -f ${f} ]] || {
+		echo "ratchet: no such file ${f}" >&2
+		return 1
+	}
 	n="$(grep -oiE "${PATTERN}" "${f}" | wc -l)"
 	printf '%s\n' "${n//[[:space:]]/}"
 }
