@@ -63,7 +63,7 @@ function Initialize-Scratch {
     $cloud = Join-Path $od 'cloud.txt'
     Set-Content -LiteralPath $cloud -Value 'only in the cloud'
     [IO.File]::SetAttributes($cloud, [IO.File]::GetAttributes($cloud) -bor [IO.FileAttributes]::Offline)
-    Set-Content -LiteralPath (Join-Path $work 'lad\just-bashit\jbx-ps.sh') -Value '# driver'
+    Set-Content -LiteralPath (Join-Path $work 'lad\just-bashit\just-runit.ps1') -Value '# runner'
     New-Item -Path $key -Force | Out-Null
     $redirect = '%USERPROFILE%\OneDrive\Documents'
     New-ItemProperty -Path $key -Name 'Personal' -Value $redirect -PropertyType ExpandString | Out-Null
@@ -80,14 +80,13 @@ function Invoke-FolderScript {
 }
 
 $saved = @{}
-foreach ($v in 'USERPROFILE', 'LOCALAPPDATA', 'JB_BASH', 'JB_PS_PROFILE', 'JB_KNOWN_FOLDERS_KEY',
+foreach ($v in 'USERPROFILE', 'LOCALAPPDATA', 'JB_PS_PROFILE', 'JB_KNOWN_FOLDERS_KEY',
     'JB_ONEDRIVE_PROCESS', 'JB_ONEDRIVE_POLICY_KEY', 'OneDrive', 'OneDriveConsumer', 'OneDriveCommercial') {
     $saved[$v] = [Environment]::GetEnvironmentVariable($v)
 }
 try {
     $env:USERPROFILE = Join-Path $work 'home'
     $env:LOCALAPPDATA = Join-Path $work 'lad'
-    $env:JB_BASH = 'C:\Program Files\Git\bin\bash.exe'
     $env:JB_KNOWN_FOLDERS_KEY = $key
     $env:JB_ONEDRIVE_PROCESS = 'jb-no-such-process'
     $env:JB_ONEDRIVE_POLICY_KEY = $policy

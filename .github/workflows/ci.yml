@@ -160,19 +160,34 @@ jobs:
         with:
           submodules: recursive
 
-      # get-jb.ps1, the PowerShell front door (#172), run the way a user
-      # runs it: through `iex`, from pwsh 7 and from Windows PowerShell 5.1,
-      # against the runner's preinstalled Git for Windows. So this proves
-      # the present-Git path; installing Git.Git with winget is covered by
-      # the bats suite's stub only. get-jb.sh comes from this checkout; the
-      # just-runit it downloads is the published one.
+      # The native Windows scripts (no bash): get-jb.ps1 through `iex`, the
+      # native jbx (just-runit.ps1), and the editions that must run them --
+      # Windows PowerShell 5.1 bootstraps a bare machine, so get-jb.ps1 and
+      # just-runit.ps1 run under BOTH. They replace the bats-and-Git-Bash
+      # tests of the bash-backed get-jb.ps1. Before MSYS2 on purpose: nothing
+      # here may lean on it.
       - name: get-jb.ps1 (pwsh 7)
         shell: pwsh
-        run: pwsh -NoProfile -File test/get-jb-ps1.windows.ps1
+        run: pwsh -NoProfile -File test/get-jb.Tests.ps1
 
       - name: get-jb.ps1 (Windows PowerShell 5.1)
         shell: pwsh
-        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File test/get-jb-ps1.windows.ps1
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File test/get-jb.Tests.ps1
+
+      - name: just-runit.ps1 (pwsh 7)
+        shell: pwsh
+        run: pwsh -NoProfile -File test/just-runit.Tests.ps1
+
+      - name: just-runit.ps1 (Windows PowerShell 5.1)
+        shell: pwsh
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File test/just-runit.Tests.ps1
+
+      - name: install-deps.ps1, setup-system.ps1 (pwsh 7)
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -File test/install-deps.Tests.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pwsh -NoProfile -File test/setup-system.Tests.ps1
 
       # The folders step's script (#204) against the real registry -- a
       # scratch HKCU key it deletes again -- and real robocopy, in both

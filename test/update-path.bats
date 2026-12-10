@@ -3,7 +3,9 @@
 load 'test_helper/common-setup'
 
 # update-path.sh: ~/.local/bin on PATH for good, in every rc file, once. The
-# Windows user Path is tested for real in test/get-jb-ps1.windows.ps1; here
+# Windows user Path had its only real test in the bash-backed
+# get-jb-ps1.windows.ps1, removed with it: it has no native test until
+# update-path.ps1 exists (see the migration plan, Phase 1d); here
 # the uname is pinned, so no Windows half runs.
 
 setup() {

@@ -26,8 +26,8 @@ setup() {
 	echo a >"${OD}/Documents/a.txt"
 	echo b >"${OD}/Documents/sub/b.txt"
 	echo p >"${OD}/Pictures/p.png"
-	# get-jb.ps1 has installed jbx for PowerShell here: the driver exists.
-	: >"${BATS_TEST_TMPDIR}/lad/just-bashit/jbx-ps.sh"
+	# get-jb.ps1 has installed jbx for PowerShell here: the runner exists.
+	: >"${BATS_TEST_TMPDIR}/lad/just-bashit/just-runit.ps1"
 	# The stand-ins. Every flow test goes through them, so none can reach
 	# the real registry, even on the Windows runner; the key named is a
 	# scratch one besides, should a shadow ever stop shadowing.
@@ -35,7 +35,6 @@ setup() {
 		\$InformationPreference = 'SilentlyContinue'
 		\$env:USERPROFILE = '${TMP}/home'
 		\$env:LOCALAPPDATA = '${TMP}/lad'
-		\$env:JB_BASH = 'C:\\Program Files\\Git\\bin\\bash.exe'
 		\$env:JB_KNOWN_FOLDERS_KEY = 'HKCU:\\Software\\just-bashit-test\\bats-absent'
 		\$env:JB_ONEDRIVE_PROCESS = 'jb-no-such-process'
 		\$env:JB_ONEDRIVE_POLICY_KEY = 'HKCU:\\Software\\just-bashit-test\\bats-absent-policy'
@@ -222,7 +221,7 @@ False"
 }
 
 @test 'windows-folders: without jbx installed for PowerShell no profile is touched' {
-	rm "${BATS_TEST_TMPDIR}/lad/just-bashit/jbx-ps.sh"
+	rm "${BATS_TEST_TMPDIR}/lad/just-bashit/just-runit.ps1"
 	run _ps "${_kfm}"'
 		$env:JB_ONEDRIVE_PROCESS = (Get-Process -Id $PID).ProcessName
 		Invoke-JbKnownFolderRestore'
