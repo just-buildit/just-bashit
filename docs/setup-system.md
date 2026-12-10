@@ -19,9 +19,11 @@ jbx setup-system -s shell      # just the bash configuration
     with no bash, Git Bash or MSYS2 anywhere: `setup-system.ps1`,
     `install-deps.ps1`, `get-jb.ps1`, `update-path.ps1` and the native `jbx`
     ([just-runit.ps1](just-runit.md#from-powershell-windows)). From
-    PowerShell, `jbx setup-system` runs the PowerShell one. Windows-side
-    work from a WSL distro (`-s sshd`, `-s certs`, ssh-to-windows) is
-    WSL-only and needs WSL.
+    PowerShell, `jbx setup-system` runs the PowerShell one. The bash
+    `-s sshd` and `-s certs` steps and ssh-to-windows are for Linux, macOS
+    and WSL (from a WSL distro they reach the Windows side). Native Windows
+    has its own PowerShell `sshd` step: `jbx setup-system -Steps sshd`
+    (windows-sshd.ps1).
 
 Every step is idempotent. Re-running `setup-system` is how you pick up a newer
 template on a machine you set up months ago, not a mistake.
