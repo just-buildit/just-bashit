@@ -252,12 +252,9 @@ _secret_conf() {
 # may write; 077: anyone else may read); FIX is the mode the message tells
 # them to set. A symlink (a stow-style dotfile) is judged by its target:
 # -O follows it, and so does stat -L, or a 600 file behind a 777 link
-# was refused. Skipped on MSYS2 and Cygwin, where NTFS has no Unix modes
-# for this to read (the windows runner reports 644 after chmod 600) and
-# ownership is not a uid.
+# was refused.
 _secret_private() {
 	local path="$1" mask="$2" what="$3" fix="$4" mode
-	case "${OSTYPE:-}" in msys* | cygwin*) return 0 ;; esac
 	[[ -O ${path} ]] ||
 		_secret_err "${path} is not owned by you; nothing in it is trusted: replace it with your own, mode ${fix}"
 	mode="$(stat -L -c %a "${path}" 2>/dev/null || stat -L -f %Lp "${path}")"
@@ -268,9 +265,9 @@ _secret_private() {
 }
 
 # _secret_abs PATH -- PATH is absolute (after the config's ~/ expansion):
-# /..., or a Windows drive path on MSYS2. A relative one would be read from
+# /... . A relative one would be read from
 # whatever directory jbx runs in, so it is never taken as a file.
-_secret_abs() { [[ $1 == /* || $1 =~ ^[A-Za-z]:[\\/] ]]; }
+_secret_abs() { [[ $1 == /* ]]; }
 
 # _secret_need BACKEND -- the backend's tool is installed, or one error line
 # saying what to install.
