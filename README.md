@@ -15,22 +15,30 @@
 
 **One curl. Any machine. Your shell.**
 
-Turns a bare Linux, macOS or WSL box into a dev box, taking only the parts
-you choose. Get `jbx` (only `bash` and `curl` needed), then read the plan
-before anything changes:
+Turns a bare Windows, Linux or macOS box into a dev box, taking only the
+parts you choose. **Native Windows is first-class**: PowerShell 5.1 or 7 and
+nothing else, no bash. Get `jbx`, then read the plan before anything changes:
+
+**Windows (native)**
+
+```powershell
+irm https://just-buildit.github.io/get-jb.ps1 | iex   # jbx, as a PowerShell function
+jbx setup-system -DryRun                              # the plan, no changes
+jbx setup-system                                      # take the lot
+jbx setup-system -Steps ssh,git                       # or just these
+```
+
+**Linux, macOS and WSL** (only `bash` and `curl` needed)
 
 ```bash
 . <(curl -sSL https://just-buildit.github.io/get-jb.sh)   # jbx, in this shell
 jbx setup-system --dry-run                                # the plan, no changes
-```
-
-Then take the lot, or just the parts you want:
-
-```bash
 jbx setup-system                   # everything below
 jbx setup-system -s shell,ssh,git  # only these
 jbx setup-system -x claude,pwsh    # all but these
 ```
+
+macOS verification status: [#272](https://github.com/just-buildit/just-bashit/issues/272).
 
 | Step     | What you get                                                                |
 | -------- | --------------------------------------------------------------------------- |
@@ -48,19 +56,16 @@ and `folders` run by default.
 [Setting up a new machine](https://just-buildit.github.io/just-bashit/guides/new-machine/)
 
 shellcheck-clean, shfmt-formatted, and 500+ bats tests on Debian, Arch,
-Fedora, Alpine, macOS and Windows for every change.
+Fedora, Alpine and macOS, plus a native PowerShell suite on Windows (pwsh 7
+and Windows PowerShell 5.1), for every change.
 
 **[Documentation](https://just-buildit.github.io/just-bashit/)**
 
 ## Install
 
-The commands above are the install. On Windows, from PowerShell — no bash
-window to open:
-
-```powershell
-irm https://just-buildit.github.io/get-jb.ps1 | iex   # jbx, as a PowerShell function
-jbx setup-system --dry-run
-```
+The commands above are the install. On Windows, `get-jb.ps1` installs a
+native `jbx` (PowerShell 7 is added with winget if the machine only has
+Windows PowerShell 5.1); on Linux, macOS and WSL it is `get-jb.sh`.
 
 Or as a Python tool:
 

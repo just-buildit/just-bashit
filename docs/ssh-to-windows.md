@@ -36,7 +36,7 @@ copied file inherited the user profile's ACL, which grants more than the owner,
 and no chmod sweep can express the fix. Repairing it needs `icacls`.
 
 That is the whole gap. `jb setup-system`'s ssh step hardens `~/.ssh` with
-`chmod` and says so plainly — it is a documented no-op on Windows and MSYS2 for
+`chmod` and says so plainly — it is a documented no-op on Windows files for
 exactly this reason. This tool is the other half.
 
 ## What it does

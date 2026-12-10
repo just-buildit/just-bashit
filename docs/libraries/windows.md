@@ -91,8 +91,8 @@ if win-elevated; then echo "admin: no prompt needed"; fi
 It asks PowerShell `WIN_ELEVATED_PS`, the one elevation check:
 `whoami.exe /groups` lists S-1-16-12288, the High Mandatory Level SID.
 `win-admin-channel` asks the far end the same expression. `whoami.exe` is
-named by its full path, because a PowerShell started from Git Bash inherits
-Git's `PATH`, whose own `whoami` refuses `/groups`. `JB_WIN_ELEVATED=1` or
+named by its full path, because a PowerShell can inherit a `PATH` with Git for Windows'
+own `whoami` ahead of Windows', and that one refuses `/groups`. `JB_WIN_ELEVATED=1` or
 `0` answers instead, for a test.
 
 ______________________________________________________________________
