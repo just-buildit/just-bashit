@@ -350,6 +350,7 @@ include standard.mk
 # PowerShell 5.1 where the script under test must run there). One table, in
 # test/run-pwsh-tests.ps1, shared with CI's test-windows-native job; a test
 # missing from it fails the run. Windows only: needs powershell.exe.
+LOCAL_TARGETS += test-pwsh
 .PHONY: test-pwsh
 test-pwsh: ## Run the native-Windows PowerShell tests (pwsh 7 and 5.1)
 	pwsh -NoProfile -File test/run-pwsh-tests.ps1

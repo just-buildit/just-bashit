@@ -584,6 +584,33 @@ The executable is found as `winget` first and `winget.exe` second: MSYS2,
 Cygwin and Git Bash resolve the bare name because the Windows loader appends
 `PATHEXT`, while a WSL `PATH` lookup has no `PATHEXT` and needs the full one.
 
+### `install-deps.ps1` — native PowerShell, no bash
+
+On native Windows there is no bash to run `install-deps.sh` in. The same job
+is `install-deps.ps1`, a PowerShell 7 script that reads the same file and
+installs only the `[GROUP.winget]` packages:
+
+```powershell
+jbx install-deps -DryRun               # the plan, from ./bootstrap.toml
+jbx install-deps -Group dev -Yes       # one group, no prompts
+jbx install-deps -File path\to\deps.toml
+```
+
+| Option    | Meaning                                                               |
+| --------- | --------------------------------------------------------------------- |
+| `-File`   | the TOML to read (default `bootstrap.toml`)                           |
+| `-Group`  | the group to install (default: every group with a winget table)       |
+| `-DryRun` | print what would be installed; change nothing                         |
+| `-Yes`    | never prompt (a prompt would otherwise ask before a UAC-needing step) |
+
+Each package is probed with `winget list --id ID --exact` and installed only
+when absent, with the same flags as the bash script (`--exact --source winget --silent --accept-package-agreements --accept-source-agreements --disable-interactivity`). A package with `vs_requires` (Visual Studio Build
+Tools with workloads) is checked with `vswhere` and installed or modified with
+the Visual Studio installer's own arguments, `--add` per workload, one UAC
+prompt. Exit status: `0` done, `1` a package failed, `2` the file has no
+winget packages (a repo that declares only Linux tables: not a failure for
+`setup-system`, which treats `0` and `2` alike).
+
 ### `msys2` — prints, never runs
 
 `msys2` sections are never executed — the script always prints the equivalent
