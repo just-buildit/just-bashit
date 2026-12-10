@@ -132,6 +132,14 @@ Check 'a throwaway ed25519 key was generated' ((Test-Path $key) -and (Test-Path 
 $blob = ((Get-Content -LiteralPath "$key.pub" -Raw).Trim() -split ' ')[1]
 
 try {
+    # A clean start: stopped and NOT automatic, so Running and Automatic after
+    # the run are windows-sshd.ps1's doing (a sabotage run found the
+    # Automatic check passing with the script's Set-Service removed, because
+    # the image already had it Automatic).
+    if ($svc0) {
+        Stop-Service sshd -Force -ErrorAction SilentlyContinue
+        Set-Service sshd -StartupType Manual
+    }
     $out = & $Pwsh -NoProfile -File (Join-Path $Src 'windows-sshd.ps1') -KeysFile "$key.pub" -User $env:USERNAME 2>&1 |
         ForEach-Object { "$_" }
     $code = $LASTEXITCODE
