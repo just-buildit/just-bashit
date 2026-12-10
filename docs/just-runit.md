@@ -652,6 +652,11 @@ just-runit cache -h              # show cache subcommand help
 
 ### `just-runit secret`
 
+!!! note "Linux, macOS and WSL only"
+
+    `secret` is bash, and native Windows `jbx` (PowerShell) has no `secret`
+    subcommand. On Windows, use it from a WSL distro.
+
 Stores a secret encrypted with **gpg or age** and hands it to one command, so
 a token no longer sits in a plaintext file or a shell profile that exports it
 to every process.
