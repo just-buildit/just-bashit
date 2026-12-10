@@ -87,15 +87,14 @@ read -r -d '' HELP <<-'EOF' || true
 	  sshd    On macOS (only when asked for, -s sshd): turn on Remote
 	          Login, add github.com/<user>.keys to ~/.ssh/authorized_keys
 	          and turn password login off, when a key is there to log in
-	          with. On Windows (WSL or native MSYS2 / Git Bash): run Windows'
+	          with. From WSL (only when asked for, -s sshd): run Windows'
 	          OpenSSH server as a boot-time service -- key-only, keys
 	          from github.com/<user>.keys (re-read every 4 h by a task),
 	          pwsh.exe as the login shell -- so the machine is reachable
 	          over ssh even when WSL is not running. A task as the user
-	          keeps the WSL distro running from boot. Raises one UAC prompt on the Windows desktop. On
-	          native Windows it is a default step, and also starts the
-	          ssh-agent service at boot and adds the box key to it; from
-	          WSL only when asked for (-s sshd).
+	          keeps the WSL distro running from boot. Raises one UAC
+	          prompt on the Windows desktop. Native Windows is
+	          setup-system.ps1 (PowerShell, no bash).
 	  git     Set global git defaults that are not already set. An unset
 	          user.name / user.email comes from GIT_AUTHOR_NAME /
 	          GIT_AUTHOR_EMAIL, else is asked for at a terminal.
@@ -343,13 +342,7 @@ _asset() {
 	_log "fetching ${_JBS_BASE}/${name}"
 	_curl_retry_opts_init
 	_curl_tls_init
-	# With MSYS path conversion on, whatever the caller turned off: the sshd
-	# step sets MSYS2_ARG_CONV_EXCL='*' for its Windows programs, and Git for
-	# Windows' curl is one too -- handed `-o /tmp/...` unconverted, it could
-	# not write it (curl: (23)) and the step failed on a jbx run with
-	# "windows-sshd.ps1 unavailable" (measured 2026-10-31, #190).
-	if ! env -u MSYS2_ARG_CONV_EXCL -u MSYS_NO_PATHCONV \
-		curl -sSL --fail "${_CURL_RETRY_OPTS[@]}" --connect-timeout 30 \
+	if ! curl -sSL --fail "${_CURL_RETRY_OPTS[@]}" --connect-timeout 30 \
 		"${_CURL_TLS[@]+"${_CURL_TLS[@]}"}" -o "${dest}" "${_JBS_BASE}/${name}"; then
 		rm -f "${dest}"
 		echo "error: cannot obtain ${name} (no sibling copy, fetch failed)" >&2
@@ -485,9 +478,8 @@ _find_bootstrap_toml() {
 # libraries (python3-dev, numpy, rust) are a project's to declare, in its
 # own bootstrap.toml, which this step still installs afterwards. gpg and age
 # are the one exception, and are here because jbx itself needs them: they are
-# the two backends of `just-runit secret` (#229). On MSYS2 age comes from
-# winget, whose section runs there too: MSYS2 has no msys build of it, and a
-# ucrt64 one would sit off an msys shell's PATH.
+# the two backends of `just-runit secret` (#229). Native Windows has its own
+# baseline, in setup-system.ps1.
 #
 # It is also what the installed report at the end of a run lists (#180), so
 # the two are one declaration read both ways: a package reports as the
@@ -594,57 +586,6 @@ read -r -d '' _BASELINE_TOML <<-'EOF' || true
 	[baseline.brew."gnupg"]
 	provides = ["gpg"]
 
-	# Native Windows: clang-cl, the toolchain just-makeit and doppler build
-	# Windows with, plus CMake, Git (Git Bash, the bash host), PowerShell 7
-	# (pwsh: the .ps1 gates, and the shell a Windows user works in) and gh
-	# (GitHub CLI: the sshd step takes the keys of the account it is signed
-	# in to, and the ssh step checks the key against it, #190). clang-cl
-	# links against the MSVC libraries and the Windows SDK, which are the
-	# Build Tools' C++ workload, and clang-cl itself is the Build Tools'
-	# "C++ Clang Compiler for Windows" component: the id alone installs only
-	# the installer shell, so its table names both, and install-deps probes
-	# for them with vswhere and adds them to a shell that lacks them (#67).
-	# The component ships x64 and ARM64 clang-cl plus a Developer shell hook
-	# (vsdevcmd\ext\clang_cl.bat) that puts the host's on PATH; LLVM.LLVM
-	# put it on no PATH at all (#181). Its MSBuild toolset companion
-	# (VC.Llvm.ClangToolset) is for .vcxproj builds, which nothing here uses.
-	# Windows 10+ ships tar.exe and curl.exe itself. Installed from Git Bash
-	# directly, and from MSYS2 too: step_deps runs this section there as
-	# well, since msys2's own section no longer carries a compiler.
-	[baseline.winget]
-	packages = ["Kitware.CMake", "Git.Git", "Microsoft.PowerShell", "GitHub.cli", "Microsoft.VisualStudio.BuildTools", "FiloSottile.age"]
-
-	[baseline.winget."Microsoft.VisualStudio.BuildTools"]
-	vs_requires = ["Microsoft.VisualStudio.Workload.VCTools", "Microsoft.VisualStudio.Component.VC.Llvm.Clang"]
-
-	[baseline.winget."Kitware.CMake"]
-	provides = ["cmake"]
-
-	[baseline.winget."Git.Git"]
-	provides = ["git"]
-
-	[baseline.winget."Microsoft.PowerShell"]
-	provides = ["pwsh"]
-
-	[baseline.winget."GitHub.cli"]
-	provides = ["gh"]
-
-	# gpg needs no package of its own: Git for Windows ships it.
-	[baseline.winget."FiloSottile.age"]
-	provides = ["age"]
-
-	# MSYS2 as the BASH HOST only. Its MinGW gcc toolchain is gone
-	# (2026-10-03): just-makeit and doppler build native Windows with
-	# clang-cl, and a second compiler that nothing builds with is one more
-	# thing to keep working. These are the tools the scripts themselves use.
-	[baseline.msys2]
-	packages = ["make", "pkg-config", "git", "curl", "openssh", "gnupg"]
-
-	[baseline.msys2."openssh"]
-	provides = ["ssh"]
-
-	[baseline.msys2."gnupg"]
-	provides = ["gpg"]
 EOF
 
 # _install_manifest INSTALLER FILE LABEL [ARGS...] — one install-deps run
@@ -667,29 +608,13 @@ _install_manifest() {
 	return 1
 }
 
-# _baseline_adds_winget -- true on an MSYS2 host (Windows uname, pacman
-# present) with winget: its msys2 section is bash-host tools only, so the
-# native toolchain comes from the winget section as well.
-_baseline_adds_winget() {
-	_pwsh_uname_init
-	case "${_UNAME_S}" in
-	MINGW* | MSYS* | CYGWIN*)
-		_have pacman && { _have winget || _have winget.exe; }
-		;;
-	*) return 1 ;;
-	esac
-}
-
 # _baseline_sections -- the [baseline.*] sections the deps step installs on
-# this machine, one per line: the detected manager's, then winget's where
-# _baseline_adds_winget says so. The installed report lists these.
+# this machine, one per line: the detected manager's. The installed report
+# lists these.
 _baseline_sections() {
 	local pm
 	pm="$(get-pkg-mgr 2>/dev/null)" || pm=""
 	[[ -n ${pm} ]] && printf '%s\n' "${pm}"
-	if [[ ${pm} != winget ]] && _baseline_adds_winget; then
-		printf 'winget\n'
-	fi
 	return 0
 }
 
@@ -880,14 +805,6 @@ step_deps() {
 	printf '%s\n' "${_BASELINE_TOML}" >"${baseline}"
 	_install_manifest "${installer}" "${baseline}" "the baseline toolchain" ||
 		ok=0
-	# MSYS2 (Windows uname, pacman present) gets the msys2 section above --
-	# bash-host tools, no compiler -- so the native toolchain comes from the
-	# winget section as well, when winget is there to install it.
-	if _baseline_adds_winget; then
-		_install_manifest "${installer}" "${baseline}" \
-			"the native Windows toolchain (winget)" -s winget || ok=0
-		done_list="${done_list} + native Windows toolchain"
-	fi
 	rm -f "${baseline}"
 
 	local deps_file=""
@@ -917,18 +834,6 @@ _PROC_VERSION="${JB_PROC_VERSION:-/proc/version}"
 # ssh step (box key adoption) and the sshd step (path translator) ask it.
 _on_wsl() {
 	[[ -r ${_PROC_VERSION} ]] && grep -qi microsoft "${_PROC_VERSION}"
-}
-
-# _on_native_windows -- true under MSYS2 / Git Bash on Windows itself (WSL
-# reports Linux). The one predicate for "native Windows" (#190): the sshd step
-# (which path translator), the default step set (sshd is in it there), the
-# Windows ssh-agent and the git step's core.sshCommand all ask it.
-_on_native_windows() {
-	_pwsh_uname_init
-	case "${_UNAME_S}" in
-	MINGW* | MSYS* | CYGWIN*) return 0 ;;
-	*) return 1 ;;
-	esac
 }
 
 # _on_macos -- true on macOS. The deps step (Homebrew), the shell step
@@ -1358,67 +1263,18 @@ _os_upgrade_nopass() {
 }
 
 # ---------------------------------------------------------------------------
-# folders — native Windows, a default step (#204): Documents, Desktop,
-# Pictures, Music and Videos back from OneDrive's Known Folder Move to the
-# local profile. OneDrive left redirecting them is how a box ends with an
-# online-only $PROFILE nothing can read (#202). The work is
-# windows-folders.ps1's, through Windows PowerShell, as the user: the values
-# are HKCU's, so there is no UAC prompt and --yes changes nothing. It
-# dot-sources get-jb.ps1 for the profile writer, so both are copied, under
-# their real names, into one directory.
-#
-# The script's last line is `result: <summary>`; every line before it is
-# progress, relayed as it comes. -x folders leaves the folders alone.
+# folders — Windows known folders back from OneDrive (#204). Native Windows
+# only, and done by setup-system.ps1 (through windows-folders.ps1); there is
+# no bash on native Windows, so here the step only says where to run it.
 # ---------------------------------------------------------------------------
 step_folders() {
 	_head "folders — Windows known folders back from OneDrive"
-	if ! _on_native_windows; then
-		if _on_wsl; then
-			_info "run setup-system from Windows (jbx in PowerShell, or Git Bash) for these"
-			_result "folders: skipped (WSL: run it from Windows)"
-		else
-			_result "folders: skipped (not Windows)"
-		fi
-		return 0
+	if _on_wsl; then
+		_info "this is Windows' own: run setup-system from PowerShell (jbx in PowerShell) for it"
+		_result "folders: skipped (WSL: run it from Windows)"
+	else
+		_result "folders: skipped (not Windows)"
 	fi
-	local ps
-	if ! ps="$(_powershell_bin)"; then
-		_warn "Windows PowerShell not found — cannot read the known folders"
-		_result "folders: skipped (no PowerShell)"
-		return 0
-	fi
-	local src getjb dir wpath
-	if ! src="$(_asset windows-folders.ps1)" || ! getjb="$(_asset get-jb.ps1)"; then
-		_result "folders: failed (windows-folders.ps1 unavailable)"
-		return 0
-	fi
-	dir="$(mktemp -d "${TMPDIR:-/tmp}/jb-folders.XXXXXX")" || {
-		_result "folders: failed (no temp directory)"
-		return 0
-	}
-	cp "${src}" "${dir}/windows-folders.ps1"
-	cp "${getjb}" "${dir}/get-jb.ps1"
-	if ! wpath="$(_win_path "${dir}/windows-folders.ps1")"; then
-		rm -rf "${dir}"
-		_result "folders: failed (no Windows path for ${dir})"
-		return 0
-	fi
-	# MSYS rewrites any argument that looks like a POSIX path before a
-	# Windows program sees it.
-	local -x MSYS2_ARG_CONV_EXCL='*' MSYS_NO_PATHCONV=1
-	local args=(-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${wpath}")
-	[[ ${DRY_RUN} -eq 1 ]] && args+=(-DryRun)
-	local line result=""
-	while IFS= read -r line; do
-		line="${line%$'\r'}"
-		case "${line}" in
-		"result: "*) result="${line#result: }" ;;
-		"") ;;
-		*) _info "${line}" ;;
-		esac
-	done < <("${ps}" "${args[@]}" 2>&1)
-	rm -rf "${dir}"
-	_result "folders: ${result:-failed (windows-folders.ps1 gave no result; see above)}"
 }
 
 # shell — the bashrc/profile templates plus their one-line hooks.
@@ -1636,95 +1492,14 @@ _tool_version() {
 	fi
 }
 
-# ---------------------------------------------------------------------------
-# The Windows PATH as the registry holds it, for the report (#180).
-#
-# winget's installers write the Machine or User PATH in the registry, which
-# every NEW process reads and no running one does: CMake installed by this
-# very run is on the Machine PATH and not on ours, and the report used to
-# call it "missing". So on native Windows the report probes with the
-# registry's directories appended to PATH -- appended, so the copy this
-# shell already runs still wins -- and a tool found only there is reported
-# where it is, with the closing advice naming the directory: it is
-# installed, and a new window is what reaches it. Reporting "installed, new
-# window needed" per row instead was the alternative; it says the same thing
-# once per tool, and the closing advice has to say it anyway.
-#
-# Read through Windows PowerShell's [Environment], which expands the
-# %SystemRoot%-style entries; cygpath -u turns each into a path this shell
-# can open. JB_REGISTRY_PATH overrides with a ready colon-separated list,
-# for a test.
-# ---------------------------------------------------------------------------
-_REGISTRY_PATH_ONLY=()
-
-# _WINDOW_PATH -- the registry directories a reported tool was found in and
-# this shell's PATH lacks: what a new window would add. The closing advice
-# names each.
-_WINDOW_PATH=()
-_window_because() {
-	local d
-	for d in "${_WINDOW_PATH[@]+"${_WINDOW_PATH[@]}"}"; do
-		[[ ${d} == "$1" ]] && return 0
-	done
-	_WINDOW_PATH+=("$1")
-}
-
-# _registry_path_dirs -- the Machine then User PATH directories, as local
-# paths, one per line; nothing off native Windows or without PowerShell.
-_registry_path_dirs() {
-	local ps raw d
-	if [[ -n ${JB_REGISTRY_PATH+x} ]]; then
-		tr ':' '\n' <<<"${JB_REGISTRY_PATH}"
-		return 0
-	fi
-	_pwsh_uname_init
-	case "${_UNAME_S}" in
-	MINGW* | MSYS* | CYGWIN*) ;;
-	*) return 0 ;;
-	esac
-	ps="$(_powershell_bin)" || return 0
-	_have cygpath || return 0
-	raw="$("${ps}" -NoProfile -NonInteractive -Command \
-		"[Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')" \
-		2>/dev/null | tr -d '\r')" || return 0
-	while IFS= read -r -d ';' d; do
-		[[ -n ${d} ]] && cygpath -u "${d}" 2>/dev/null
-	done <<<"${raw};"
-}
-
-# _registry_path_init -- fill _REGISTRY_PATH_ONLY with the registry's
-# directories this shell's PATH lacks, existing ones only.
-_registry_path_init() {
-	local d
-	_REGISTRY_PATH_ONLY=()
-	while IFS= read -r d; do
-		d="${d%/}"
-		[[ -n ${d} && -d ${d} ]] || continue
-		case ":${PATH}:" in
-		*":${d}:"* | *":${d}/:"*) continue ;;
-		esac
-		_REGISTRY_PATH_ONLY+=("${d}")
-	done < <(_registry_path_dirs)
-}
-
-# _report_cmd NAME -- one row for a command, probed with the registry's
-# directories after this shell's PATH. A command found only in one of them
-# records that directory for the closing advice (_WINDOW_PATH).
+# _report_cmd NAME -- one row for a command, probed on this shell's PATH.
 _report_cmd() {
-	local name="$1" path ver search="${PATH}" d
-	for d in "${_REGISTRY_PATH_ONLY[@]+"${_REGISTRY_PATH_ONLY[@]}"}"; do
-		search="${search}:${d}"
-	done
-	path="$(PATH="${search}" _tool_path "${name}")"
+	local name="$1" path ver
+	path="$(_tool_path "${name}")"
 	if [[ -z ${path} ]]; then
 		printf '    %-18s %s\n' "${name}" "missing"
 		return 0
 	fi
-	for d in "${_REGISTRY_PATH_ONLY[@]+"${_REGISTRY_PATH_ONLY[@]}"}"; do
-		if [[ ${path%/*} == "${d}" ]]; then
-			_window_because "${d}"
-		fi
-	done
 	ver="$(_tool_version "${name}" "${path}")"
 	printf '    %-18s %-12s %s\n' "${name}" "${ver}" "${path}"
 	# The lint gate's module, which the pwsh step installs with it.
@@ -1760,7 +1535,6 @@ _installed_report() {
 	else
 		_say "installed"
 	fi
-	_registry_path_init
 	while IFS= read -r row; do
 		name="${row#* }"
 		case "${row}" in
@@ -2097,8 +1871,7 @@ step_ssh() {
 # elevated window is hidden, so without the log a failure would be
 # invisible.
 #
-# It runs from WSL or from native Windows (MSYS2 / Git Bash); the two differ
-# only in how a Windows path becomes a local one (wslpath, cygpath).
+# It runs from WSL, where a Windows path becomes a local one with wslpath.
 #
 # Nothing is quoted across a process boundary. The elevated body is written
 # to run.ps1 and the UAC hop to launch.ps1, both beside the copied script;
@@ -2123,86 +1896,6 @@ _sshd_github_user() {
 	printf '%s\n' "${u}"
 }
 
-# _win_openssh NAME -- native Windows: Windows' own OpenSSH client program
-# NAME (ssh.exe, ssh-add.exe, ssh-keygen.exe) as a path this shell can run,
-# or return 1 when it is absent. By full path, never a PATH lookup: Git for
-# Windows puts its own MSYS ssh first on PATH, and that ssh neither reaches
-# the Windows agent service nor is what pwsh and VS Code run.
-# JB_WIN_OPENSSH names the directory instead, for a test.
-_win_openssh() {
-	local dir="${JB_WIN_OPENSSH:-}"
-	if [[ -z ${dir} ]]; then
-		dir="$(cygpath -u "${SYSTEMROOT:-C:\\Windows}" 2>/dev/null)/System32/OpenSSH" ||
-			return 1
-	fi
-	[[ -x "${dir}/$1" ]] || return 1
-	printf '%s\n' "${dir}/$1"
-}
-
-# _win_agent_key -- native Windows: put the box key into Windows' ssh-agent
-# service (#190), as the user, with Windows' own ssh-add.exe. The service
-# keeps it across reboots, so this is a once-per-box add; a later run finds
-# it listed and changes nothing. The service itself -- Automatic, started --
-# is windows-sshd.ps1's -SshAgent, inside the sshd step's one elevated run.
-#
-# A key with a passphrase is added only where ssh-add can ask for it: at a
-# terminal, without --yes. Otherwise it is reported with the command to run,
-# never prompted for behind an unattended run.
-_win_agent_key() {
-	local add keygen
-	if ! add="$(_win_openssh ssh-add.exe)" ||
-		! keygen="$(_win_openssh ssh-keygen.exe)"; then
-		_warn "Windows' OpenSSH client (System32\\OpenSSH) not found"
-		_result "agent:   skipped (no Windows OpenSSH client)"
-		return 0
-	fi
-	local name="${KEY_NAME}"
-	[[ -n ${name} ]] || name="$(ssh-key-name)"
-	local key="${HOME}/.ssh/${name}"
-	if [[ ! -r ${key} || ! -r ${key}.pub ]]; then
-		_info "no box key at ${key} -- the ssh step makes one"
-		_result "agent:   skipped (no key ${key})"
-		return 0
-	fi
-	# ssh-add.exe is a Windows program: it gets the Windows spelling.
-	local wkey
-	wkey="$(cygpath -w "${key}")"
-	if [[ ${DRY_RUN} -eq 1 ]]; then
-		_info "would add ${wkey} to the Windows ssh-agent service (${add})"
-		_result "agent:   ok (dry run)"
-		return 0
-	fi
-
-	# ssh-add -l: 0 lists keys, 1 the agent holds none, 2 no agent to ask.
-	local listed rc=0 fp
-	listed="$("${add}" -l 2>/dev/null | tr -d '\r')" || rc=$?
-	if [[ ${rc} -ge 2 ]]; then
-		_warn "the Windows ssh-agent service is not running -- the sshd step's elevated run starts it"
-		_result "agent:   skipped (ssh-agent service not running)"
-		return 0
-	fi
-	fp="$("${keygen}" -lf "${wkey}.pub" 2>/dev/null | tr -d '\r' | awk '{ print $2 }')" || fp=""
-	if [[ -n ${fp} && $'\n'"${listed}"$'\n' == *" ${fp} "* ]]; then
-		_info "${name} is already in the Windows agent"
-		_result "agent:   ok (${name} already in the Windows agent)"
-		return 0
-	fi
-	# An empty passphrase opens an unprotected key and fails on any other.
-	if ! "${keygen}" -y -P "" -f "${wkey}" >/dev/null 2>&1; then
-		if [[ ${ASSUME_YES} -eq 1 || ! -t 0 ]]; then
-			_warn "${name} has a passphrase -- add it once, from PowerShell: ssh-add '${wkey}'"
-			_result "agent:   skipped (passphrase key: run ssh-add '${wkey}')"
-			return 0
-		fi
-		_info "${name} has a passphrase: ssh-add asks for it once, and the agent keeps it"
-	fi
-	if "${add}" "${wkey}"; then
-		_result "agent:   ok (${name} added to the Windows agent)"
-	else
-		_result "agent:   failed (ssh-add '${wkey}')"
-	fi
-}
-
 # _sshd_failed LOG DEFAULT — the summary line for a failed run: the reason
 # windows-sshd.ps1 stopped on when it names one in LOG, else DEFAULT. The
 # script starts that refusal "reboot pending:" (Install-SshdCapability).
@@ -2222,11 +1915,6 @@ step_sshd() {
 	fi
 	_head "sshd — Windows OpenSSH server, started at boot"
 	_sshd_server
-	# Whatever became of the server: the agent service may already be
-	# running from an earlier run, and the key belongs in it either way.
-	if _on_native_windows; then
-		_win_agent_key
-	fi
 }
 
 # ---------------------------------------------------------------------------
@@ -2399,13 +2087,10 @@ _sshd_macos() {
 }
 
 _sshd_server() {
-	# WSL, or native Windows under MSYS2 / Git Bash: the same Windows
-	# service either way, reached through a different path translator.
+	# The Windows service, reached from a WSL distro through wslpath.
 	local topath
 	if _on_wsl; then
 		topath=wslpath
-	elif _on_native_windows; then
-		topath=cygpath
 	else
 		_info "not Windows — on Linux enable the distro's own sshd unit"
 		_result "sshd:    skipped (not Windows)"
@@ -2422,10 +2107,6 @@ _sshd_server() {
 			return 0
 		fi
 	done
-	# MSYS rewrites any argument that looks like a POSIX path before a
-	# Windows program sees it: `cmd /c` would arrive as `cmd C:/`. Off for
-	# every call below; WSL ignores both variables.
-	local -x MSYS2_ARG_CONV_EXCL='*' MSYS_NO_PATHCONV=1
 
 	local user
 	if ! user="$(_sshd_github_user)"; then
@@ -2475,12 +2156,6 @@ _sshd_server() {
 	if [[ -n ${SSHD_ALLOW} ]]; then
 		local sq="'"
 		ps_args="${ps_args} -RemoteAddress ${sq}${SSHD_ALLOW//,/${sq},${sq}}${sq}"
-	fi
-	# Native Windows: the same elevated run also turns on the OpenSSH
-	# Authentication Agent service, so the box key has an agent pwsh,
-	# Windows' ssh.exe and VS Code all reach -- still one elevation (#190).
-	if [[ ${topath} == cygpath ]]; then
-		ps_args="${ps_args} -SshAgent"
 	fi
 
 	# How it elevates, first match wins: this shell already is; an elevated
@@ -2638,43 +2313,7 @@ step_git() {
 		who_count=$((who_count + 1))
 	_git_identity user.email "${GIT_AUTHOR_EMAIL:-}" "your email" &&
 		who_count=$((who_count + 1))
-	_GIT_SSH_NOTE=""
-	_on_native_windows && _git_ssh_command
-	_result "git:     ok (${set_count} default(s) set, ${who_count} identity value(s) set${_GIT_SSH_NOTE:+; ${_GIT_SSH_NOTE}})"
-}
-
-# The value _git_ssh_command sets: Windows' own OpenSSH client, spelled with
-# forward slashes because git hands core.sshCommand to a shell, which would
-# eat backslashes.
-_GIT_WIN_SSH="C:/Windows/System32/OpenSSH/ssh.exe"
-
-# _git_ssh_command -- native Windows: point git at Windows' own ssh.exe, the
-# client that talks to the Windows ssh-agent service the sshd step puts the
-# box key in (#190), so Git for Windows, pwsh and VS Code share one agent.
-# Git for Windows' bundled MSYS ssh reaches no agent there at all.
-#
-# Only where the GLOBAL value is unset: --global is read, never the effective
-# value, because the Git for Windows installer may set core.sshCommand (or
-# ssh.variant) in the SYSTEM gitconfig (C:\Program Files\Git\etc\gitconfig),
-# and that must not stop the user's own setting. A global value that is
-# already there is kept and reported. ssh.exe is checked to exist first.
-# The outcome goes in _GIT_SSH_NOTE, for the git step's summary line.
-_git_ssh_command() {
-	local current
-	current="$(git config --global --get core.sshCommand 2>/dev/null || true)"
-	if [[ -n ${current} ]]; then
-		_GIT_SSH_NOTE="core.sshCommand kept: ${current}"
-		_info "${_GIT_SSH_NOTE}"
-		return 0
-	fi
-	if ! _win_openssh ssh.exe >/dev/null; then
-		_warn "Windows' OpenSSH client (${_GIT_WIN_SSH}) not found -- core.sshCommand left unset"
-		_GIT_SSH_NOTE="core.sshCommand not set: no ${_GIT_WIN_SSH}"
-		return 0
-	fi
-	_info "git config --global core.sshCommand ${_GIT_WIN_SSH}"
-	_run git config --global core.sshCommand "${_GIT_WIN_SSH}"
-	_GIT_SSH_NOTE="core.sshCommand set: ${_GIT_WIN_SSH}"
+	_result "git:     ok (${set_count} default(s) set, ${who_count} identity value(s) set)"
 }
 
 # _git_identity KEY FROM_ENV LABEL — set a global identity value that is
@@ -3114,7 +2753,7 @@ if [[ -n ${TEMPLATE} ]]; then
 		# conversion, and $PROFILE on Windows can end .PS1.
 		case "${TEMPLATE_PATH}" in
 		*.[Pp][Ss]1) TEMPLATE="profile-template.ps1" ;;
-		-) [[ ${JB_CALLER:-} == pwsh ]] && TEMPLATE="profile-template.ps1" ;;
+
 		esac
 	fi
 	_src="$(_asset "${TEMPLATE}")"
@@ -3141,7 +2780,6 @@ if [[ ${STEPS_EXPLICIT} -eq 0 ]]; then
 		STEPS_STR="${_toml_steps}"
 	else
 		STEPS_STR=""
-		_on_native_windows && _STEPS_OPT_IN_STR="${_STEPS_OPT_IN_STR/sshd/}"
 		for _s in "${_STEPS_ALL[@]}"; do
 			case " ${_STEPS_OPT_IN_STR} " in
 			*" ${_s} "*) continue ;;
@@ -3217,25 +2855,6 @@ done
 _say ""
 _installed_report
 _say ""
-# Run from PowerShell, through get-jb.ps1's jbx function (JB_CALLER=pwsh,
-# #179): every jbx call there starts a fresh `bash -l`, which reads the rc
-# files and ~/.local/bin on its own, so none of the bash reasons below apply
-# and `exec bash -l` means nothing to PowerShell. What a PowerShell window
-# does lack is a directory an install put on the Windows PATH -- CMake's,
-# winget's Links -- and only a new window reads that. Said only when there
-# is one.
-if [[ ${JB_CALLER:-} == pwsh ]]; then
-	for _d in "${_PATH_ADDED[@]+"${_PATH_ADDED[@]}"}"; do
-		_window_because "${_d}"
-	done
-	if [[ ${#_WINDOW_PATH[@]} -gt 0 ]]; then
-		_say "open a new PowerShell window: this one predates these PATH changes"
-		for _d in "${_WINDOW_PATH[@]}"; do
-			_say "    (${_d} is on the Windows PATH, not this window's)"
-		done
-	fi
-	exit 0
-fi
 # A tool in ~/.local/bin that the calling shell cannot find yet: uv and
 # claude install there, and on a fresh box the PATH line that names it is
 # exactly what this run just wrote.
@@ -3254,13 +2873,7 @@ esac
 for _d in "${_PATH_ADDED[@]+"${_PATH_ADDED[@]}"}"; do
 	_reload_because "${_d} is not on this shell's PATH"
 done
-# And a tool the report found only on the Windows PATH in the registry: a
-# winget install wrote it there, where only new shells look. The jbx
-# function's marker puts it on the caller's PATH like the others.
-for _d in "${_WINDOW_PATH[@]+"${_WINDOW_PATH[@]}"}"; do
-	_reload_because "${_d} is on the Windows PATH, not this shell's"
-	_PATH_ADDED+=("${_d}")
-done
+
 if [[ ${#_RELOAD[@]} -gt 0 ]]; then
 	# Run through the `jbx` shell function (jbx-shell.sh), which exported
 	# JB_CALLER_APPLIES: tell it what to apply, in its marker, and it sources
