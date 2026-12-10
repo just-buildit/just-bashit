@@ -86,11 +86,13 @@ $ps = Get-Content -Raw $Script
 $shVer = [regex]::Match($sh, '_PS_VER="([^"]+)"').Groups[1].Value
 $psVer = [regex]::Match($ps, "\`$PwshVersion = '([^']+)'").Groups[1].Value
 Check "PwshVersion ($psVer) equals setup-system.sh _PS_VER ($shVer)" ($shVer -and $shVer -eq $psVer)
-$shIds = [regex]::Match($sh, '(?s)\[baseline\.winget\]\s*packages = \[(.*?)\]').Groups[1].Value
+# The winget baseline has ONE declaration now: this script's. The bash script
+# no longer carries a [baseline.winget] table (it had a Windows half, removed
+# with MSYS2), so a second copy cannot drift.
 $psIds = [regex]::Match($ps, '(?s)\[baseline\.winget\]\s*packages = \[(.*?)\]').Groups[1].Value
-$norm = { param($s) ([regex]::Matches($s, '"([^"]+)"') | ForEach-Object { $_.Groups[1].Value }) -join ',' }
-Check 'baseline winget ids equal setup-system.sh [baseline.winget]' (
-    (& $norm $shIds) -and ((& $norm $shIds) -eq (& $norm $psIds)))
+Check 'the winget baseline is declared here' (
+    ([regex]::Matches($psIds, '"([^"]+)"')).Count -ge 1)
+Check 'setup-system.sh declares no [baseline.winget] of its own' ($sh -notmatch '\[baseline\.winget\]')
 
 # --- argument validation -----------------------------------------------------
 "arguments"

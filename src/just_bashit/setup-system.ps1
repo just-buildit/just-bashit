@@ -128,9 +128,8 @@ $StepsNotHere = @{
 $PwshVersion = '7.6.6'
 
 # Winget ids the deps step installs before anything a bootstrap.toml adds.
-# Held equal to setup-system.sh's [baseline.winget] packages by a test: that
-# table is the other reader, and until the bash side drops its Windows half
-# (Phase 3) there are two spellings of one list.
+# The one declaration of the Windows baseline: setup-system.sh has no
+# [baseline.winget] table (a test holds it to that).
 $BaselineToml = @'
 [baseline.winget]
 packages = ["Kitware.CMake", "Git.Git", "Microsoft.PowerShell", "GitHub.cli", "Microsoft.VisualStudio.BuildTools", "FiloSottile.age"]
