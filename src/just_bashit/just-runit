@@ -2768,10 +2768,9 @@ _run_python() {
 
 	if ! command -v uv >/dev/null 2>&1; then
 		_log "uv not found — installing via just-bashit:pkg install-uv"
-		# The one uv installer get-jb.sh and setup-system share: winget on
-		# Windows, which picks the machine's native build even from an
-		# emulated x64 shell, astral's install.sh elsewhere (#171). It
-		# prints the directory uv is in, put first on PATH for this run.
+		# The one uv installer get-jb.sh and setup-system share: astral's
+		# install.sh. It prints the directory uv is in, put first on PATH
+		# for this run.
 		# -n reaches the nested run too, so nothing it fetches is cached.
 		local nested=() uv_dir=""
 		[[ ${OPT_NO_CACHE} -eq 1 ]] && nested=(-n)

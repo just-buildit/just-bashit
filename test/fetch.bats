@@ -219,34 +219,3 @@ _jbs_fixtures() {
 	assert_output --partial 'uv stub:'
 	refute [ -e "${BATS_TEST_TMPDIR}/cache/just-runit" ]
 }
-
-# On Windows that nested install is winget's, so an emulated x64 Git Bash on
-# ARM64 gets the native uv (#171); the directory it prints is put on PATH
-# for the `uv run` that follows.
-@test 'a Python script on Windows installs uv through winget' {
-	local fx="${BATS_TEST_TMPDIR}/fixtures" lad="${BATS_TEST_TMPDIR}/lad"
-	local links="${BATS_TEST_TMPDIR}/lad/Microsoft/WinGet/Links"
-	mkdir -p "${fx}"
-	cp "${PROJECT_ROOT}"/src/just_bashit/*.sh "${fx}/"
-	echo 'print("python ran")' >"${fx}/tool.py"
-	cat >"${BATS_TEST_TMPDIR}/winget" <<-EOF
-		#!/usr/bin/env bash
-		case "\$1" in
-		list) [ -e '${links}/uv' ] || exit 20 ;;
-		install)
-			mkdir -p '${links}'
-			printf '#!/bin/sh\necho "winget uv: \$1"\n' >'${links}/uv'
-			chmod +x '${links}/uv'
-			;;
-		esac
-	EOF
-	chmod +x "${BATS_TEST_TMPDIR}/winget"
-	local farm
-	farm="$(_bin_without uv)"
-	LOCALAPPDATA="${lad}" JB_WINGET="${BATS_TEST_TMPDIR}/winget" \
-		JB_UNAME_S=MINGW64_NT-10.0-26100 \
-		PATH="${PROJECT_ROOT}/src/just_bashit:${farm}" \
-		_no_cache_run https://fixture.invalid/tool.py
-	assert_success
-	assert_output --partial 'winget uv: run'
-}
