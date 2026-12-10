@@ -10,8 +10,10 @@
     keyboard-interactive can be a password prompt, and the server still
     offered `publickey,keyboard-interactive`. The script now also sets
     `KbdInteractiveAuthentication no`, so the server offers only
-    `publickey`. Re-run the sshd step on an existing box to
-    apply it.
+    `publickey`. Re-run the sshd step on an existing box to apply it.
+    The keyword is accepted by every OpenSSH build Windows ships, checked
+    by running `sshd -t` from the pinned Win32-OpenSSH 8.1 and 8.6 builds
+    on CI, so no minimum version applies.
 
 ### Changed
 
