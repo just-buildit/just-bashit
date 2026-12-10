@@ -284,9 +284,14 @@ try {
 # 3. update-path.ps1: the real User Path and the real broadcast
 # ===========================================================================
 "== update-path.ps1: real HKCU Path and WM_SETTINGCHANGE"
-# Message is forwarded to System.Windows.Forms.Primitives in .NET 5+; the
-# compiler needs that assembly named (CS1069 on the first CI run).
-Add-Type -ReferencedAssemblies System.Windows.Forms, System.Windows.Forms.Primitives, System.Drawing -TypeDefinition @'
+# Message lives in System.Windows.Forms.Primitives and Thread, Interlocked and
+# ManualResetEvent behind the System.Threading / System.Runtime facades, so
+# the compiler needs each facade named (CS1069 and CS0246 on the first two CI
+# runs). This exact set compiled on pwsh 7 locally.
+Add-Type -AssemblyName System.Windows.Forms
+$refs = 'System.Windows.Forms', 'System.Windows.Forms.Primitives', 'System.Drawing',
+'System.Threading.Thread', 'System.Threading', 'System.Runtime', 'System.Runtime.InteropServices'
+Add-Type -ReferencedAssemblies $refs -TypeDefinition @'
 using System;
 using System.Threading;
 using System.Windows.Forms;
