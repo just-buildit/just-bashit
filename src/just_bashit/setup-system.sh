@@ -484,9 +484,8 @@ _find_bootstrap_toml() {
 # It is also what the installed report at the end of a run lists (#180), so
 # the two are one declaration read both ways: a package reports as the
 # command of its own name (cmake, git, curl), as the commands its own table
-# names in `provides`, or -- a package with `vs_requires` -- as each Visual
-# Studio id, by the same vswhere probe install-deps decides by. A package
-# whose table names neither (ca-certificates) has no row. install-deps
+# names in `provides`. A package whose table names neither
+# (ca-certificates) has no row. install-deps
 # reads none of `provides`; it is the report's alone.
 read -r -d '' _BASELINE_TOML <<-'EOF' || true
 	[baseline.apt]
@@ -1414,9 +1413,8 @@ _ssh_harden() {
 #
 # The baseline rows come from _BASELINE_TOML itself, for the sections
 # _baseline_sections names (#180): one declaration, read by the install and
-# by the report, so a Windows box is asked about cmake, clang-cl and the
-# VCTools workload its winget section installs, not about the make, cc and
-# pkg-config a Unix list named on every platform.
+# by the report, so a box is asked about what its own manager installs, not
+# about a list named on every platform.
 #
 # Asked of each tool itself (`--version`), not of the package manager: the
 # copy on PATH is the one that runs, and uv, claude and pwsh do not come from
@@ -1426,8 +1424,8 @@ _ssh_harden() {
 _REPORT_EXTRA=(gh uv pwsh claude)
 
 # _baseline_report_rows -- one row spec per line, in table order, for the
-# sections this machine installs: `cmd NAME` for a command, `vs ID` for a
-# Visual Studio id. Duplicates (git in two sections) are dropped.
+# sections this machine installs: `cmd NAME` for a command. Duplicates (git
+# in two sections) are dropped.
 _baseline_report_rows() {
 	# while-read, not mapfile: setup-system runs on macOS's bash 3.2.
 	local section pkg v row seen=" "
@@ -1435,10 +1433,7 @@ _baseline_report_rows() {
 	while IFS= read -r section; do
 		while IFS= read -r pkg; do
 			rows=()
-			while IFS= read -r v; do rows+=("vs ${v}"); done < <(
-				printf '%s\n' "${_BASELINE_TOML}" |
-					toml_get_array baseline "${section}.\"${pkg}\"" vs_requires
-			)
+
 			while IFS= read -r v; do rows+=("cmd ${v}"); done < <(
 				printf '%s\n' "${_BASELINE_TOML}" |
 					toml_get_array baseline "${section}.\"${pkg}\"" provides
@@ -1512,19 +1507,6 @@ _report_cmd() {
 	fi
 }
 
-# _report_vs ID -- one row for a Visual Studio id: the instance that has it,
-# by the vswhere probe install-deps decides an install by (pkg.sh).
-_report_vs() {
-	local id="$1" dir="" where=""
-	dir="$(_vs_installer_dir 2>/dev/null)" || dir=""
-	[[ -n ${dir} ]] && where="$(_vswhere "${dir}" -requires "${id}")"
-	if [[ -z ${where} ]]; then
-		printf '    %-18s %s\n' "${id}" "missing"
-		return 0
-	fi
-	printf '    %-18s %-12s %s\n' "${id}" "installed" "${where}"
-}
-
 _installed_report() {
 	local row name seen=" "
 	# Off in the test suite: it runs every tool's --version, and a test whose
@@ -1537,10 +1519,7 @@ _installed_report() {
 	fi
 	while IFS= read -r row; do
 		name="${row#* }"
-		case "${row}" in
-		vs\ *) _report_vs "${name}" ;;
-		*) _report_cmd "${name}" ;;
-		esac
+		_report_cmd "${name}"
 		seen="${seen}${name} "
 	done < <(_baseline_report_rows)
 	for name in "${_REPORT_EXTRA[@]}"; do

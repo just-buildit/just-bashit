@@ -126,7 +126,7 @@ toml_get_array() {
 	while IFS= read -r line; do
 		# A TOML file checked out on Windows has CRLF endings, and `read`
 		# strips only the newline. The section test below is an exact string
-		# compare, so a trailing CR made "[dev.msys2]" match nothing and this
+		# compare, so a trailing CR made "[dev.apt]" match nothing and this
 		# function returned success with no output — a file that parsed to
 		# silence rather than to an error.
 		line="${line%$'\r'}"

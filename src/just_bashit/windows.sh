@@ -167,8 +167,7 @@ win-elevated() {
 	ps="$(win-exe powershell.exe)" || return 1
 	out="$( (
 		cd /mnt/c 2>/dev/null || true
-		MSYS2_ARG_CONV_EXCL='*' MSYS_NO_PATHCONV=1 \
-			"${ps}" -NoProfile -NonInteractive -Command "${WIN_ELEVATED_PS}" \
+		"${ps}" -NoProfile -NonInteractive -Command "${WIN_ELEVATED_PS}" \
 			2>/dev/null
 	) | tr -d '\r\n')" || return 1
 	[[ ${out} == True ]]
