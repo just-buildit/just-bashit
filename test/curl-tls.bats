@@ -10,12 +10,12 @@ bats_require_minimum_version 1.5.0
 # Git for Windows' curl is built on Schannel, which refuses the connection
 # when the CA's revocation endpoints cannot be reached (a VPN, a proxy, a
 # firewall: "curl: (35) schannel: ... CRYPT_E_NO_REVOCATION_CHECK"), where
-# PowerShell's irm soft-fails. So `irm get-jb.ps1 | iex` fetched the script
-# and died at its first curl. pkg.sh's _curl_tls_init is the decision:
+# PowerShell's irm soft-fails. pkg.sh's _curl_tls_init is the decision:
 # --ssl-revoke-best-effort on a Schannel curl, in the _CURL_TLS array, and
 # nothing anywhere else. Every call expands that array; every file that runs
-# before pkg.sh can be sourced carries a byte-identical copy of the function
-# (get-jb.ps1, a one-line equivalent).
+# before pkg.sh can be sourced carries a byte-identical copy of the function.
+# get-jb.ps1 no longer calls curl at all (it is PowerShell, and downloads
+# with Invoke-WebRequest), so it is not part of this decision.
 #
 # These tests hold that without a list of call sites: test_helper/
 # curl-calls.awk tokenises every shipped bash file and reports each place
@@ -35,8 +35,7 @@ bats_require_minimum_version 1.5.0
 # (`get-pkg-version apt curl`). NOT seen: a command word that is an
 # expansion NOT naming curl ("${cmd[@]}" of an array built elsewhere), curl
 # reached through a function or alias of another name, a quoted heredoc
-# body (it runs nothing), and anything not written in a shipped bash file;
-# get-jb.ps1 is read by its own test below.
+# body (it runs nothing), and anything not written in a shipped bash file.
 # ---------------------------------------------------------------------------
 
 SRC="${PROJECT_ROOT}/src/just_bashit"
@@ -46,10 +45,6 @@ OPENSSL='curl 8.5.0 (x86_64-pc-linux-gnu) libcurl/8.5.0 OpenSSL/3.0.13 zlib/1.3 
 
 # The flag the decision adds. The only spelling these tests accept.
 FLAG='--ssl-revoke-best-effort'
-
-# get-jb.ps1's one-line copy of the decision, as it must appear in the bash
-# command it hands Git Bash.
-PS1_CHECK='o=; read -r v < <(curl -V 2>/dev/null); [[ $v =~ Schannel ]] && o=--ssl-revoke-best-effort;'
 
 # The bash files the package ships: *.sh, and anything with a sh shebang.
 _shipped_bash() {
@@ -84,18 +79,6 @@ _calls() {
 # _fn_body FILE -- FILE's `_curl_tls_init() {` ... `}` definition, verbatim.
 _fn_body() {
 	sed -n '/^_curl_tls_init() {$/,/^}$/p' "${1}"
-}
-
-# get-jb.ps1's bash command lines: the single-quoted argument of each
-# `-c '...'` on a line that is not a comment, with '' unescaped.
-_ps1_bash_commands() {
-	local line cmd
-	while IFS= read -r line; do
-		[[ ${line} =~ ^[[:space:]]*# ]] && continue
-		[[ ${line} =~ -c\ \'(([^\']|\'\')*)\' ]] || continue
-		cmd="${BASH_REMATCH[1]}"
-		printf '%s\n' "${cmd//\'\'/\'}"
-	done <"${1}"
 }
 
 # A curl that answers -V with BANNER, logs every call's arguments to
@@ -309,31 +292,6 @@ _init_before() {
 	[[ -z ${bad} ]] || fail "${bad}"
 }
 
-@test 'get-jb.ps1: every curl runs in bash behind the one-line Schannel check' {
-	local ps1="${SRC}/get-jb.ps1" line cmds c bad="" n=0
-	# A curl named anywhere but inside a `bash -c '...'` would be a call this
-	# test cannot read: refused.
-	while IFS= read -r line; do
-		[[ ${line} =~ ^[[:space:]]*# ]] && continue
-		[[ ${line} =~ (^|[^A-Za-z0-9_-])curl([^A-Za-z0-9_-]|$) ]] || continue
-		[[ ${line} =~ -c\ \' ]] || bad+="not in a bash -c '...': ${line}"$'\n'
-	done <"${ps1}"
-	cmds="$(_ps1_bash_commands "${ps1}")"
-	while IFS= read -r line; do
-		[[ ${line} == *curl* ]] || continue
-		[[ ${line} == "${PS1_CHECK}"* ]] ||
-			bad+="does not start with the Schannel check: ${line}"$'\n'
-		while IFS= read -r c; do
-			[[ -n ${c} ]] || continue
-			_is_probe "${c#*:*:}" && continue
-			n=$((n + 1))
-			[[ ${c} == *' $o '* ]] || bad+="a fetch without \$o: ${c}"$'\n'
-		done < <(printf '%s\n' "${line}" | awk -v name=get-jb.ps1 -f "${CALLS_AWK}")
-	done <<<"${cmds}"
-	[[ ${n} -ge 1 ]] || bad+="no curl fetch found in get-jb.ps1"$'\n'
-	[[ -z ${bad} ]] || fail "${bad}"
-}
-
 # ---- what the decision does -----------------------------------------------
 
 # _decide FILE BANNER -- run FILE's _curl_tls_init twice against a curl whose
@@ -383,20 +341,6 @@ _decide() {
 		printf "[%s]" "${_CURL_TLS[@]}"' _ "$(_fn_body "${SRC}/pkg.sh")"
 	assert_success
 	assert_output "[--insecure][${FLAG}]"
-}
-
-@test 'get-jb.ps1: its bash command passes the flag to a Schannel curl only' {
-	local cmd
-	cmd="$(_ps1_bash_commands "${SRC}/get-jb.ps1" | grep -F 'JB_GET_JB_URL')"
-	[[ -n ${cmd} ]] || fail "no bash command fetching JB_GET_JB_URL in get-jb.ps1"
-	_fake_curl "${SCHANNEL}"
-	JB_GET_JB_URL=https://example.test/get-jb.sh run bash -c "${cmd}"
-	assert_success
-	assert_output "FETCHED -fsSL ${FLAG} https://example.test/get-jb.sh"
-	_fake_curl "${OPENSSL}"
-	JB_GET_JB_URL=https://example.test/get-jb.sh run bash -c "${cmd}"
-	assert_success
-	assert_output "FETCHED -fsSL https://example.test/get-jb.sh"
 }
 
 # ---- end to end -------------------------------------------------------------

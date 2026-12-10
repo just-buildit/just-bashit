@@ -98,7 +98,8 @@ other = "https://just-buildit.github.io/just-makeit/other.sh"'
 # that resolves to a PowerShell script writes the argument count, the URL and
 # the script there and runs nothing, so the function can run it in the
 # session. Resolution stays here, in bash: these are its tests. The function
-# side is test/get-jb-ps1.bats and test/get-jb-ps1.windows.ps1.
+# side, for the native-Windows jbx, is test/get-jb.Tests.ps1 and
+# test/just-runit.Tests.ps1; this bash resolution is the Linux/macOS/WSL half.
 # ---------------------------------------------------------------------------
 
 @test 'from PowerShell, NS:NAME.ps1 is handed back, not run, with the argument count' {
