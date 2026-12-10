@@ -206,7 +206,7 @@ _UV_INSTALL_SH="https://astral.sh/uv/install.sh"
 
 # _cmd_dir_in NAME DIR [last] -- print the directory command NAME resolves
 # to with DIR added to PATH -- first, or last with `last` -- or return 1. A
-# resolution rather than a test for DIR/NAME: Git Bash finds uv.exe as `uv`,
+# resolution rather than a test for DIR/NAME: a Windows build is found as `uv`
 # and astral's installer honours UV_INSTALL_DIR, so DIR is only where it
 # USUALLY lands.
 _cmd_dir_in() {

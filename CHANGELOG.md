@@ -20,11 +20,19 @@
 - **The bash scripts no longer run on MSYS2, Git Bash or Cygwin.** Native
     Windows is PowerShell (`get-jb.ps1`, `setup-system.ps1`,
     `update-path.ps1`, `just-runit.ps1`); bash runs on Linux, macOS and
-    WSL. On a Windows bash, `pkg.sh` now says what to run instead. The
-    `msys2` package-manager section is gone from `bootstrap.toml` and
+    WSL. On a Windows bash, `pkg.sh` now says what to run instead.
+    `-s msys2` is now an "unknown section" error, and an existing
+    `[x.msys2]` table in your `bootstrap.toml` is no longer read. The
+    `msys2` section is gone from the shipped `bootstrap.toml` and
     `template.toml`, and the Windows baseline is declared once, in
     `setup-system.ps1`. A test holds the bash scripts at zero mentions of
-    MSYS2, MinGW, Cygwin, cygpath and ucrt64.
+    MSYS2, MinGW, Cygwin, cygpath, ucrt64 and Git Bash.
+
+- **`setup-system.ps1` installs Claude Code with the machine's
+    architecture.** The install.ps1 fallback (used when winget has no
+    Claude Code) now runs with `PROCESSOR_ARCHITECTURE` set to the
+    machine's value, so an emulated x64 PowerShell on ARM64 gets the
+    native build, as the bash path did.
 
 ### Changed
 
