@@ -16,7 +16,7 @@ load 'test_helper/common-setup'
 
 setup() { _common_setup; }
 
-PATTERN='mingw|msys|cygwin|cygpath|ucrt64'
+PATTERN='mingw|msys|cygwin|cygpath|ucrt64|git[ -]?bash'
 
 # _shipped_bash -- the bash files in src/just_bashit: *.sh, and anything else
 # whose first line is a bash/sh shebang (jbx's just-runit has no extension).
@@ -34,7 +34,7 @@ _shipped_bash() {
 	_shipped_bash | grep -qxF just-runit
 }
 
-@test 'msys2 ratchet: no shipped bash file names MSYS2, MinGW, Cygwin, cygpath or ucrt64' {
+@test 'msys2 ratchet: no shipped bash file names MSYS2, MinGW, Cygwin, cygpath, ucrt64 or Git Bash' {
 	local f hits bad=""
 	while IFS= read -r f; do
 		hits="$(grep -niE "${PATTERN}" "${PROJECT_ROOT}/src/just_bashit/${f}" || true)"

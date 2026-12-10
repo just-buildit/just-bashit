@@ -242,6 +242,131 @@ try {
 } finally { Pop-Location }
 Check 'tools: a winget that exits 0 but installed no uv is a failure, exit 1' (
     $r.Code -eq 1 -and $r.Out -match 'tools:\s+failed \(uv not installed\)')
+# --- agent and claude: the real functions, with stubbed programs --------------
+# Ports of the bash `agent:` and `claude:` tests. The REAL Add-JbAgentKey and
+# Invoke-ClaudeStep are lifted by AST out of setup-system.ps1 into a child
+# pwsh whose home is a sandbox; only the programs they call (ssh-add,
+# ssh-keygen, winget, the downloaded installer) and the output helpers are
+# stubs, steered by T_* environment variables.
+"agent and claude"
+$ast = [Management.Automation.Language.Parser]::ParseFile($Script, [ref]$null, [ref]$null)
+$lifted = @{}
+foreach ($f in $ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
+    $lifted[$f.Name] = $f.Extent.Text
+}
+$stubHead = @'
+$ErrorActionPreference = 'Stop'
+$DryRun = $env:T_DRYRUN -eq '1'; $Yes = $env:T_YES -eq '1'; $KeyName = 'box'
+$script:Results = New-Object System.Collections.Generic.List[string]
+function Write-Head { param([string]$Text) }
+function Write-Info { param([string]$Text) "info: $Text" }
+function Write-Warn { param([string]$Text) "warn: $Text" }
+function Add-Result { param([string]$Line) "RESULT: $Line" }
+function Log { param([string]$Line) Add-Content -LiteralPath $env:T_LOG -Value $Line }
+'@
+$agentStubs = @'
+$addStub = {
+    Log "ssh-add $($args -join ' ')"
+    if ($args[0] -eq '-l') {
+        if ($env:T_LIST_OUT) { $env:T_LIST_OUT }
+        $global:LASTEXITCODE = [int]$env:T_LIST_EXIT
+    } else { $global:LASTEXITCODE = [int]$env:T_ADD_EXIT }
+}
+$keygenStub = {
+    Log "ssh-keygen $($args -join ' ')"
+    if ($args[0] -eq '-lf') { '256 SHA256:boxfp box (ED25519)'; $global:LASTEXITCODE = 0 }
+    else { $global:LASTEXITCODE = [int]$env:T_PASS_EXIT }
+}
+function Get-JbWindowsOpenSsh { param([string]$Name) if ($env:T_NO_SSH -ne '1') { if ($Name -eq 'ssh-add.exe') { $addStub } else { $keygenStub } } }
+if ($env:T_NO_KEY -ne '1') {
+    New-Item -ItemType Directory -Force (Join-Path $HOME '.ssh') | Out-Null
+    Set-Content -LiteralPath (Join-Path $HOME '.ssh/box') -Value 'PRIVATE'
+    Set-Content -LiteralPath (Join-Path $HOME '.ssh/box.pub') -Value 'ssh-ed25519 AAAA box'
+}
+'@
+$claudeStubs = @'
+function Get-Command { param($Name) if ($Name -eq 'claude') { return $null }; Microsoft.PowerShell.Core\Get-Command @PSBoundParameters }
+$wingetStub = { Log "winget $($args -join ' ')" }
+function Get-JbWinget { if ($env:T_WINGET -eq '1') { $wingetStub } }
+function Get-JbWingetFlag { @('--silent') }
+function Test-JbWingetInstalled { param($Winget, $Id) $env:T_WINGET_OK -eq '1' }
+function Add-JbWingetLinkDir { Log 'linkdir' }
+function Get-PwshExe { $env:T_PWSH }
+function Invoke-WebRequest { param($Uri, $OutFile) Set-Content -LiteralPath $OutFile -Value $env:T_INSTALLER }
+'@
+function Invoke-Lifted {
+    param([string[]]$Function, [string]$Stubs, [string]$Body, [hashtable]$Environment = @{}, [string]$LibFrom)
+    $sb = Initialize-Sandbox
+    $log = Join-Path $sb 'log'
+    $text = $stubHead + "`n" + $Stubs + "`n" + (($Function | ForEach-Object { $lifted[$_] }) -join "`n") + "`n" + $Body
+    $h = Join-Path $sb 'harness.ps1'
+    Set-Content -LiteralPath $h -Value $text
+    if ($LibFrom) { Copy-Item -LiteralPath $LibFrom -Destination (Join-Path $sb 'windows-sshd.ps1') }
+    $vars = @{ USERPROFILE = $sb; HOME = $sb; T_LOG = $log; T_PWSH = $PwshExe }
+    foreach ($k in $Environment.Keys) { $vars[$k] = $Environment[$k] }
+    $saved = @{}
+    foreach ($k in $vars.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, $vars[$k]) }
+    try {
+        $out = & $PwshExe -NoProfile -File $h 2>&1 | Out-String
+        [pscustomobject]@{ Out = $out; Log = $(if (Test-Path $log) { Get-Content -Raw $log } else { '' }); Code = $LASTEXITCODE }
+    } finally { foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) } }
+}
+function Invoke-Agent { param([hashtable]$Environment = @{})
+    $e = @{ T_LIST_EXIT = '1'; T_ADD_EXIT = '0'; T_PASS_EXIT = '0' }
+    foreach ($k in $Environment.Keys) { $e[$k] = $Environment[$k] }
+    Invoke-Lifted -Function Add-JbAgentKey, Get-JbKeyName -Stubs $agentStubs -Body 'Add-JbAgentKey' -Environment $e
+}
+
+$r = Invoke-Agent @{ T_LIST_EXIT = '1' }
+Check 'agent: a key the agent does not hold is added with ssh-add' (
+    $r.Log -match 'ssh-add [^\r\n]*[\\/]\.ssh[\\/]box' -and $r.Out -match 'RESULT: agent:   ok \(box added')
+$r = Invoke-Agent @{ T_LIST_EXIT = '0'; T_LIST_OUT = '256 SHA256:boxfp box (ED25519)' }
+Check 'agent: a key already listed is not added again' (
+    $r.Out -match 'already in the Windows agent' -and $r.Log -notmatch 'ssh-add [^\r\n]*box' -and $r.Log -match 'ssh-add -l')
+$r = Invoke-Agent @{ T_LIST_EXIT = '2' }
+Check 'agent: no running agent is reported, nothing added, no crash' (
+    $r.Out -match 'skipped \(ssh-agent service not running\)' -and $r.Log -notmatch 'ssh-add [^\r\n]*box' -and $r.Code -eq 0)
+$r = Invoke-Agent @{ T_PASS_EXIT = '1'; T_YES = '1' }
+Check 'agent: a passphrase key under -Yes is reported and skipped, never added' (
+    $r.Out -match 'skipped \(passphrase key' -and $r.Log -notmatch 'ssh-add [^\r\n]*box')
+$r = Invoke-Agent @{ T_ADD_EXIT = '1' }
+Check 'agent: a failing ssh-add is reported as failed' ($r.Out -match "RESULT: agent:   failed \(ssh-add")
+$r = Invoke-Agent @{ T_NO_KEY = '1' }
+Check 'agent: no box key is a skip' ($r.Out -match 'skipped \(no key' -and $r.Log -eq '')
+$r = Invoke-Agent @{ T_NO_SSH = '1' }
+Check "agent: no Windows OpenSSH client is a skip" ($r.Out -match 'skipped \(no Windows OpenSSH client\)')
+$r = Invoke-Agent @{ T_DRYRUN = '1' }
+Check 'agent: a dry run asks the agent nothing and adds nothing' ($r.Out -match 'agent:   ok \(dry run\)' -and $r.Log -eq '')
+
+# claude: a real child pwsh runs the stub installer. The machine arch comes
+# from a COPY of windows-sshd.ps1 whose registry key is pointed at a throwaway
+# HKCU key holding ARM64, so the process (AMD64 here) and the machine differ.
+$archKey = "HKCU:\Software\jb-test-arch-$PID"
+New-Item -Path $archKey -Force | Out-Null
+New-ItemProperty -Path $archKey -Name PROCESSOR_ARCHITECTURE -Value ARM64 | Out-Null
+$libCopy = Join-Path $root 'windows-sshd.arch.ps1'
+$libText = (Get-Content -Raw (Join-Path $Src 'windows-sshd.ps1')) -replace "(?m)^\`$MachineArchKey = .*$", "`$MachineArchKey = '$archKey'"
+Set-Content -LiteralPath $libCopy -Value $libText
+function Invoke-Claude { param([hashtable]$Environment = @{})
+    Invoke-Lifted -Function Invoke-ClaudeStep -Stubs $claudeStubs -Body 'Invoke-ClaudeStep' -LibFrom $libCopy -Environment $Environment
+}
+try {
+    $r = Invoke-Claude @{ T_WINGET = '1'; T_WINGET_OK = '1' }
+    Check 'claude: winget installs it and its Links dir is put on the PATH' (
+        $r.Log -match 'winget install --id Anthropic\.ClaudeCode' -and $r.Log -match 'linkdir' -and $r.Out -match 'claude:  ok \(installed\)')
+    $r = Invoke-Claude @{ T_WINGET = '1'; T_WINGET_OK = '1'; T_DRYRUN = '1' }
+    Check 'claude: a dry run with winget names the winget install, runs nothing' (
+        $r.Out -match 'would run: .*install --id Anthropic\.ClaudeCode' -and $r.Log -eq '')
+    $r = Invoke-Claude @{ T_DRYRUN = '1' }
+    Check 'claude: a dry run with no winget names install.ps1 and the machine arch' (
+        $r.Out -match 'would run: irm https://claude\.ai/install\.ps1' -and $r.Out -match 'machine arch' -and $r.Log -eq '')
+    $r = Invoke-Claude @{ T_INSTALLER = 'Write-Output "install.ps1 saw $env:PROCESSOR_ARCHITECTURE"' }
+    Check "claude: with no winget, install.ps1 sees the MACHINE arch (ARM64), not the process's ($env:PROCESSOR_ARCHITECTURE)" (
+        $r.Out -match 'install\.ps1 saw ARM64' -and $r.Out -match 'claude:  ok \(installed\)')
+    $r = Invoke-Claude @{ T_INSTALLER = 'exit 3' }
+    Check 'claude: a failed install.ps1 is reported as failed' ($r.Out -match 'install\.ps1 exited 3' -and $r.Out -match 'claude:  failed')
+} finally { Remove-Item -Path $archKey -Recurse -Force -ErrorAction SilentlyContinue }
+
 Remove-Item -Recurse -Force $root
 "`n$pass passed, $fail failed"
 exit $fail
