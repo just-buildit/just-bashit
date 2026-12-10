@@ -222,9 +222,11 @@ if ($winget) {
         Check 'before: uv is not on this PATH' (-not (Get-Command uv -ErrorAction SilentlyContinue))
         # The marker is the child's to write: JB_RELOAD_MARKER in ITS env.
         $env:JB_RELOAD_MARKER = $marker
+        Push-Location $Work
         $out = & $Pwsh -NoProfile -File (Join-Path $Src 'setup-system.ps1') -Steps tools -Yes 2>&1 |
             ForEach-Object { "$_" }
         $code = $LASTEXITCODE
+        Pop-Location
         Remove-Item Env:\JB_RELOAD_MARKER -ErrorAction SilentlyContinue
         $env:PATH = $env0
         $out | ForEach-Object { "    | $_" }
@@ -282,7 +284,9 @@ try {
 # 3. update-path.ps1: the real User Path and the real broadcast
 # ===========================================================================
 "== update-path.ps1: real HKCU Path and WM_SETTINGCHANGE"
-Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @'
+# Message is forwarded to System.Windows.Forms.Primitives in .NET 5+; the
+# compiler needs that assembly named (CS1069 on the first CI run).
+Add-Type -ReferencedAssemblies System.Windows.Forms, System.Windows.Forms.Primitives, System.Drawing -TypeDefinition @'
 using System;
 using System.Threading;
 using System.Windows.Forms;
