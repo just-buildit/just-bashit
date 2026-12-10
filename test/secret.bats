@@ -762,14 +762,20 @@ _roundtrip() {
 
 # Sabotage-proven (PR #230): taking any value that names an existing file
 # as a recipients file, as before, turns this red.
+# The planted name is the whole recipient, so it has to fit a filename. age
+# 1.4 makes post-quantum keys by default, about 2,000 characters long, and
+# those cannot be a filename. A classic X25519 key is 63 characters, and
+# -pq=false asks for one; an age that predates -pq makes classic keys anyway.
 @test 'a file named like a recipient, planted in the cwd, is not read' {
-	_need age
+	_need age age-keygen
 	local mine
-	mine="$(<"${KEYS}/age1.pub")"
-	_conf "age ${mine}" "identity ${KEYS}/age1"
+	age-keygen -pq=false -o "${BATS_TEST_TMPDIR}/mine" 2>/dev/null ||
+		age-keygen -o "${BATS_TEST_TMPDIR}/mine" 2>/dev/null
+	mine="$(age-keygen -y "${BATS_TEST_TMPDIR}/mine")"
+	_conf "age ${mine}" "identity ${BATS_TEST_TMPDIR}/mine"
 	cp "${KEYS}/age2.pub" "./${mine}"
 	just-runit secret set A --backend age <<<"${VALUE}"
-	assert_equal "$(age --decrypt -i "${KEYS}/age1" "${STORE}/A.age")" "${VALUE}"
+	assert_equal "$(age --decrypt -i "${BATS_TEST_TMPDIR}/mine" "${STORE}/A.age")" "${VALUE}"
 	run age --decrypt -i "${KEYS}/age2" "${STORE}/A.age"
 	assert_failure
 }
