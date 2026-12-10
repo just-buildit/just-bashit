@@ -172,6 +172,18 @@ $hostExe = (Get-Process -Id $PID).Path
 $newSession = & $hostExe -NoProfile -ExecutionPolicy Bypass -Command ". '$profileA'; jbx --version" 2>&1 | Out-String
 Check 'a new session that loads the profile has jbx' ($newSession -match 'just-runit v\d+\.\d+\.\d+')
 
+# Under a policy that blocks scripts the session cannot load the runner, so
+# the closing just-runit --version throws PSSecurityException -- and with
+# Get-ExecutionPolicy answering nothing (5.1 started from a parent whose
+# PSModulePath puts pwsh 7's first) the install must still end on the advice,
+# not on the raw exception. The child runs with -ExecutionPolicy Restricted
+# and Get-ExecutionPolicy shadowed to return $null.
+$cmd = "function Get-ExecutionPolicy { `$null }; Get-Content -Raw -LiteralPath '$GetJb' | Invoke-Expression"
+$o = & $hostExe -NoProfile -ExecutionPolicy Restricted -Command $cmd 2>&1 | Out-String
+$o = $o -replace "[ \t]*\r?\n[ \t]*", ' '
+Check 'a policy that blocks the runner: the install ends on the advice, exit 0' (
+    $LASTEXITCODE -eq 0 -and $o -match 'blocks the runner' -and $o -match 'Set-ExecutionPolicy -Scope CurrentUser RemoteSigned')
+Check '... not on a raw PSSecurityException' ($o -notmatch 'running scripts is disabled')
 # An existing profile keeps the user's own lines.
 Set-Content -LiteralPath $profileA -Value @('Set-Alias ll Get-ChildItem', 'function mine { 42 }')
 Get-Content -Raw -LiteralPath $GetJb | Invoke-Expression *>&1 | Out-Null

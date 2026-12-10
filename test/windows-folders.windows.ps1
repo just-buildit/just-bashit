@@ -41,9 +41,11 @@ $key = "$testKey\User Shell Folders"
 $policy = "$testKey\Policy"
 Write-Information "=== $($PSVersionTable.PSEdition) $($PSVersionTable.PSVersion)"
 
+$script:asserted = 0
 function Assert-That {
     param([bool]$Condition, [string]$Message)
     if (-not $Condition) { throw "FAILED: $Message" }
+    $script:asserted++
     Write-Information "ok  $Message"
 }
 
@@ -141,6 +143,8 @@ try {
     $out = Invoke-FolderScript
     Assert-That (@($out | Where-Object { $_ -like 'result: skipped (*the KFMSilentOptIn policy is set*' }).Count -eq 1) 'a KFMSilentOptIn policy blocks the move'
     Assert-That (Test-Path -LiteralPath (Join-Path $od 'a.txt')) 'nothing moved under the policy'
+    # The runner (test/run-pwsh-tests.ps1) wants every test to say how many checks ran.
+    [Console]::Out.WriteLine("$($script:asserted) passed, 0 failed")
 } finally {
     foreach ($v in $saved.Keys) { [Environment]::SetEnvironmentVariable($v, $saved[$v]) }
     if (Test-Path -LiteralPath $testKey) { Remove-Item -LiteralPath $testKey -Recurse -Force }

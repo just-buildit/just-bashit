@@ -580,6 +580,29 @@ function Invoke-GitStep {
     Add-Result "git:     ok ($set default(s) set, $who identity value(s) set; $note)"
 }
 
+function Get-JbRegistryPathEntry {
+    # Every directory on the Machine and User Path, as the registry holds
+    # them now (a process only sees the Path it started with).
+    foreach ($scope in 'Machine', 'User') {
+        $v = [Environment]::GetEnvironmentVariable('Path', $scope)
+        if ($v) { $v -split ';' | Where-Object { $_ } | ForEach-Object { $_.TrimEnd('\') } }
+    }
+}
+
+function Add-JbNewPathEntry {
+    # Directories a step put on the Machine or User Path since Before was
+    # taken (git, gh, cmake, age, ... are installed machine-wide by winget).
+    # They go on this process's PATH and, through the reload marker, on the
+    # calling session's, so the tools work without a new window.
+    param([string[]]$Before)
+    $have = @($env:PATH -split ';' | ForEach-Object { $_.TrimEnd('\') })
+    foreach ($d in @(Get-JbRegistryPathEntry | Select-Object -Unique)) {
+        if ($d -in $Before -or $d -in $have) { continue }
+        $env:PATH = "$env:PATH;$d"
+        if ($env:JB_RELOAD_MARKER) { Add-Content -LiteralPath $env:JB_RELOAD_MARKER -Value "path $d" }
+    }
+}
+
 function Add-JbWingetLinkDir {
     # winget links a portable package into its Links directory and adds it
     # to the USER path, which this process (and the session that ran it)
@@ -735,6 +758,7 @@ foreach ($s in @($selected) + $skipped) {
 [Console]::Out.WriteLine('just-bashit setup-system (native Windows)')
 if ($DryRun) { [Console]::Out.WriteLine('dry run - nothing will be changed') }
 
+$pathBefore = @(Get-JbRegistryPathEntry)
 foreach ($s in $StepsAll) {
     if ($s -notin $selected -or $s -in $skipped) { continue }
     try {
@@ -744,6 +768,8 @@ foreach ($s in $StepsAll) {
         Add-Result ("{0}failed ({1})" -f "$s`:".PadRight(9), $_.Exception.Message)
     }
 }
+
+if (-not $DryRun) { Add-JbNewPathEntry -Before $pathBefore }
 
 [Console]::Out.WriteLine("`nsummary")
 foreach ($r in $script:Results) { [Console]::Out.WriteLine("    $r") }

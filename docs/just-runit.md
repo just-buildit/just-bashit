@@ -99,7 +99,7 @@ update-path: this shell: jbx puts ~/.local/bin on PATH when this exits
 ```
 
 Run through the `jbx` function -- [jbx-shell](libraries/jbx-shell.md) in
-bash, and `get-jb.ps1`'s in PowerShell, which runs `update-path.ps1` -- the shell you ran it in gets the
+bash, and `get-jb.ps1`'s in PowerShell -- the shell you ran it in gets the
 directory at once, through the reload marker. The script is
 `update-path.sh`: the bare name `update-path` is the default namespace's
 alias for it, and `jbx just-bashit:update-path` names it directly.
@@ -173,12 +173,15 @@ jbx https://example.org/tools/x.ps1 -Flag  # a URL ending in .ps1
     directory for your `PATH`) goes through the reload marker
     (`JB_RELOAD_MARKER`): the script appends `path DIR`, and the runner applies it
     to your session when the script exits.
-- Arguments arrive as typed, spaces and `*` included. An unquoted `a,b` is a
+- Arguments arrive as typed, spaces and `*` included, when `jbx` runs in
+    PowerShell 7. From Windows PowerShell 5.1 the hop to `pwsh` uses 5.1's
+    legacy argument passing, which drops empty-string arguments and mangles
+    embedded double quotes. An unquoted `a,b` is a
     PowerShell array, which is passed on as one argument `a,b`, so
     `jbx setup-system -Steps ssh,git` works.
 - The exit status is `$LASTEXITCODE`. The runner never ends your session.
 - A script's siblings are fetched with it: every `Join-Path $PSScriptRoot 'x.ps1'` in the text (`setup-system.ps1` reads `toml.ps1` and `pkg.ps1`) is
-    downloaded beside it. Only plain names are followed; a path is refused.
+    downloaded beside it. Only plain names are followed; a reference with a path in it is ignored (not fetched, not an error).
 - The cache is `%LOCALAPPDATA%\just-runit\jbs` (`JB_CACHE_DIR`), one directory
     per origin so a URL's `tool.ps1` is never served as the mirror's. It is
     refetched after a day (`JB_CACHE_TTL`, seconds), with `--refresh` before the

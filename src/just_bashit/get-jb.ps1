@@ -586,8 +586,14 @@ function Install-JustBashit {
     try {
         just-runit --version
     } catch {
-        if (-not $blocked) { throw }
-        Write-Warning ("installed, but this session's execution policy ($policy) " +
+        # PSSecurityException, whatever Get-ExecutionPolicy answered: it is
+        # $null in exactly the case that matters (5.1 started from a parent
+        # whose PSModulePath puts pwsh 7's modules first).
+        $denied = $_.Exception -is [System.Management.Automation.PSSecurityException] -or
+            "$($_.FullyQualifiedErrorId)" -match 'UnauthorizedAccess'
+        if (-not ($blocked -or $denied)) { throw }
+        $shown = if ($policy) { $policy } else { 'unknown' }
+        Write-Warning ("installed, but this session's execution policy ($shown) " +
             'blocks the runner, so jbx was not tried. Run: ' +
             'Set-ExecutionPolicy -Scope CurrentUser RemoteSigned   then open a new window.')
         $global:LASTEXITCODE = 0

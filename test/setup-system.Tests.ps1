@@ -34,6 +34,7 @@ function Check($name, $cond) {
 $root = Join-Path ([IO.Path]::GetTempPath()) "setup-system-test-$PID"
 if (Test-Path $root) { Remove-Item -Recurse -Force $root }
 New-Item -ItemType Directory -Path $root -Force | Out-Null
+$PwshExe = (Get-Process -Id $PID).Path
 $gitExe = (Get-Command git -CommandType Application | Select-Object -First 1).Source
 
 function Initialize-Sandbox {
@@ -63,7 +64,7 @@ function Invoke-Setup {
         [Environment]::SetEnvironmentVariable($k, $vars[$k])
     }
     try {
-        $out = & pwsh -NoProfile -File $Script @Arguments 2>&1 | Out-String
+        $out = & $PwshExe -NoProfile -File $Script @Arguments 2>&1 | Out-String
         [pscustomobject]@{ Code = $LASTEXITCODE; Out = $out; Sandbox = $Sandbox }
     } finally {
         foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
@@ -197,6 +198,48 @@ if (-not (Test-JbElevated)) {
     "  skip  sshd -Yes case: this shell is elevated, where the step would really run"
 }
 
+# core.sshCommand goes to a shell inside git: a path with a space is quoted.
+$sb = Initialize-Sandbox
+$sshDir = Join-Path $sb 'with space'
+New-Item -ItemType Directory -Path $sshDir -Force | Out-Null
+Set-Content -LiteralPath (Join-Path $sshDir 'ssh.exe') -Value ''
+$r = Invoke-Setup -Arguments '-Steps', 'git' -Sandbox $sb -Environment @{ JB_WIN_OPENSSH = $sshDir }
+$v = Get-SandboxGit $sb 'core.sshCommand'
+Check 'git: a core.sshCommand path with a space is quoted for git''s shell' (
+    $v -match "^'.*/with space/ssh\.exe'$")
+
+# tools: the uv install is probed, and winget's Links dir reaches the caller.
+# A stub winget stands in; PATH is cut to the system directories so no real
+# uv is found, and the sandbox LOCALAPPDATA is where the "install" lands.
+$sb = Initialize-Sandbox
+$stub = Join-Path $sb 'winget-ok.cmd'
+$lad = Join-Path $sb 'lad'
+Set-Content -LiteralPath $stub -Encoding ascii -Value @(
+    '@echo off'
+    'if not exist "%LOCALAPPDATA%\Microsoft\WinGet\Links" mkdir "%LOCALAPPDATA%\Microsoft\WinGet\Links"'
+    'echo @echo uv 0.0.0> "%LOCALAPPDATA%\Microsoft\WinGet\Links\uv.cmd"'
+    'exit /b 0')
+$narrow = "$env:SystemRoot\System32;$env:SystemRoot"
+$marker = Join-Path $sb 'marker'
+Push-Location $sb
+try {
+    $r = Invoke-Setup -Arguments '-Steps', 'tools' -Sandbox $sb -Environment @{
+        JB_WINGET = $stub; LOCALAPPDATA = $lad; PATH = $narrow; JB_RELOAD_MARKER = $marker }
+} finally { Pop-Location }
+Check 'tools: a winget that installs uv is ok' ($r.Code -eq 0 -and $r.Out -match 'tools:\s+ok')
+Check 'tools: the Links dir is handed to the calling session through the reload marker' (
+    (Test-Path $marker) -and ((Get-Content $marker) -contains "path $lad\Microsoft\WinGet\Links"))
+
+$sb = Initialize-Sandbox
+$stub = Join-Path $sb 'winget-nothing.cmd'
+Set-Content -LiteralPath $stub -Encoding ascii -Value @('@echo off', 'exit /b 0')
+Push-Location $sb
+try {
+    $r = Invoke-Setup -Arguments '-Steps', 'tools' -Sandbox $sb -Environment @{
+        JB_WINGET = $stub; LOCALAPPDATA = (Join-Path $sb 'lad'); PATH = $narrow }
+} finally { Pop-Location }
+Check 'tools: a winget that exits 0 but installed no uv is a failure, exit 1' (
+    $r.Code -eq 1 -and $r.Out -match 'tools:\s+failed \(uv not installed\)')
 Remove-Item -Recurse -Force $root
 "`n$pass passed, $fail failed"
 exit $fail
