@@ -323,10 +323,8 @@ get-pkg-mgr() {
 	done
 	shift "$((OPTIND - 1))"
 
-	# Read through JB_UNAME_S so a test can pin a platform. Without it the
-	# Windows arm below is exercised on no runner at all: the Linux and
-	# macOS ones never reach it, and the Windows one has pacman, so its
-	# winget branch would never run.
+	# Read through JB_UNAME_S so a test can pin a platform: the Windows-bash
+	# refusal below is reached on no Linux or macOS runner otherwise.
 	local os
 	os="${JB_UNAME_S:-$(uname -s)}"
 	case "${os}" in
