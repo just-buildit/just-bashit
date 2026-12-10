@@ -711,11 +711,15 @@ _baseline_sections() {
 # needs no sudo.
 #
 # JB_GH_DIR and JB_GH_BASE let the suite point the install at a scratch
-# directory and at fixtures; JB_GH_SHA256 replaces the pinned digest, for
-# the suite's fixture archive only.
+# directory and at fixtures. JB_GH_SHA256 replaces the pinned digest for the
+# suite's fixture archive, and is honored ONLY when JB_GH_BASE points
+# somewhere other than GitHub's release URL (_GH_DEFAULT_BASE), with a
+# warning each time: a download from the real release is always checked
+# against the embedded digest, whatever the environment says.
 # ---------------------------------------------------------------------------
 _GH_VER="2.106.1"
-_GH_BASE="${JB_GH_BASE:-https://github.com/cli/cli/releases/download}"
+_GH_DEFAULT_BASE="https://github.com/cli/cli/releases/download"
+_GH_BASE="${JB_GH_BASE:-${_GH_DEFAULT_BASE}}"
 _GH_DIR="${JB_GH_DIR:-${HOME}/.local/bin}"
 
 # _gh_asset -- the release archive for this machine, or return 1 when there
@@ -745,7 +749,8 @@ _gh_asset() {
 # know. Copied from the release's gh_<version>_checksums.txt when _GH_VER is
 # bumped.
 _gh_pinned_sha256() {
-	if [[ -n ${JB_GH_SHA256:-} ]]; then
+	if [[ -n ${JB_GH_SHA256:-} && ${_GH_BASE} != "${_GH_DEFAULT_BASE}" ]]; then
+		_warn "using JB_GH_SHA256 instead of the pinned digest (JB_GH_BASE is ${_GH_BASE})"
 		printf '%s\n' "${JB_GH_SHA256}"
 		return 0
 	fi
