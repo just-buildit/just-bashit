@@ -352,9 +352,10 @@ get-pkg-mgr() {
 			;;
 		esac
 		;;
-	MINGW* | MSYS* | CYGWIN*)
-		# Native Windows has no bash path any more: MSYS2 and Git Bash are
-		# not supported. Say what to run instead of "unsupported OS".
+	*_NT-*)
+		# A bash on native Windows reports <ENV>_NT-<version> (every such
+		# environment does); there is no bash path on native Windows any
+		# more. Say what to run instead of "unsupported OS".
 		printf 'error: bash on native Windows (%s) is not supported\n' "${os}" >&2
 		printf '       Use PowerShell:  irm https://just-buildit.github.io/get-jb.ps1 | iex\n' >&2
 		printf '       or WSL, where this runs as on any Linux.\n' >&2

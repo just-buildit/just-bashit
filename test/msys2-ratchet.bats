@@ -1,15 +1,15 @@
 #!/usr/bin/env bats
 # bats file_tags=lint
-# MSYS2 support is being removed (native Windows is pwsh + clang-cl). Existing
-# MSYS2/MinGW/Cygwin branches in the shipped bash may only shrink: this counts
-# every occurrence of a name for one, per shipped bash file, and compares with
-# test/msys2-ratchet.counts. A new branch fails; so does a removed one that
-# left the count stale, so the number is lowered in the same change that
-# lowers the code.
+# MSYS2, MinGW, Cygwin and ucrt64 are gone from the shipped bash: native
+# Windows is PowerShell (pwsh + clang-cl), and bash runs on Linux, macOS and
+# WSL. This holds the count at ZERO -- it was a shrinking per-file count while
+# the branches were being removed -- so a new MSYS2 branch cannot come back.
 #
-# Case-insensitive and per OCCURRENCE (grep -o): a branch appended to a line
-# that already matched still counts, and `msys`, `mingw`, `cygpath` and
-# `ucrt64` are caught as well as the uppercase uname patterns.
+# Case-insensitive and per OCCURRENCE (grep -o), so `msys`, `mingw`,
+# `cygpath` and `ucrt64` are caught as well as the uppercase uname patterns,
+# and a name appended to a line that already matched still counts. The
+# bash host detects a Windows uname by its `_NT-` form (every environment
+# reports <ENV>_NT-<version>), which names none of them.
 
 # shellcheck disable=SC2154  # PROJECT_ROOT is set by common-setup
 load 'test_helper/common-setup'
@@ -30,44 +30,15 @@ _shipped_bash() {
 	done
 }
 
-# A missing file is an error, never a zero: a count that quietly reads 0
-# would pass every comparison below.
-_count() {
-	local f="${PROJECT_ROOT}/src/just_bashit/${1}" n
-	[[ -f ${f} ]] || {
-		echo "ratchet: no such file ${f}" >&2
-		return 1
-	}
-	n="$(grep -oiE "${PATTERN}" "${f}" | wc -l)"
-	printf '%s\n' "${n//[[:space:]]/}"
-}
-
-_rows() { grep -vE '^(#|$)' "${PROJECT_ROOT}/test/msys2-ratchet.counts"; }
-
-@test 'msys2 ratchet: every bash file with an MSYS2 branch is in the counts file' {
-	local f bad="" listed
-	listed="$(_rows | cut -d' ' -f1)"
-	[[ -n ${listed} ]] || fail "test/msys2-ratchet.counts has no rows"
-	while IFS= read -r f; do
-		[[ "$(_count "${f}")" -gt 0 ]] || continue
-		grep -qxF "${f}" <<<"${listed}" || bad+="${f} has MSYS2 names and no row"$'\n'
-	done < <(_shipped_bash)
-	[[ -z ${bad} ]] || fail "${bad}"
-}
-
-@test 'msys2 ratchet: no file has more MSYS2 names than recorded, or fewer' {
-	local f want have bad=""
-	while read -r f want; do
-		have="$(_count "${f}")"
-		if [[ ${have} -gt ${want} ]]; then
-			bad+="${f}: ${have} MSYS2 names, recorded ${want} -- no new MSYS2 branches"$'\n'
-		elif [[ ${have} -lt ${want} ]]; then
-			bad+="${f}: ${have} MSYS2 names, recorded ${want} -- lower the number in test/msys2-ratchet.counts"$'\n'
-		fi
-	done < <(_rows)
-	[[ -z ${bad} ]] || fail "${bad}"
-}
-
 @test 'msys2 ratchet: the scan sees the extensionless bash too' {
 	_shipped_bash | grep -qxF just-runit
+}
+
+@test 'msys2 ratchet: no shipped bash file names MSYS2, MinGW, Cygwin, cygpath or ucrt64' {
+	local f hits bad=""
+	while IFS= read -r f; do
+		hits="$(grep -niE "${PATTERN}" "${PROJECT_ROOT}/src/just_bashit/${f}" || true)"
+		[[ -z ${hits} ]] || bad+="${f}:"$'\n'"${hits}"$'\n'
+	done < <(_shipped_bash)
+	[[ -z ${bad} ]] || fail "native Windows is PowerShell; these bash files still name a retired platform:"$'\n'"${bad}"
 }
