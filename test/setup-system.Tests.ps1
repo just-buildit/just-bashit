@@ -1,0 +1,202 @@
+#Requires -Version 7.3
+# Behaviour tests for setup-system.ps1.
+#
+# Every case runs the script in a CHILD pwsh whose home, git config and
+# GitHub probe are redirected into a temp sandbox, so no real key, git
+# setting or profile is read or written:
+#
+#   USERPROFILE / HOME   -> sandbox      ($HOME, so ~/.ssh lands there)
+#   GIT_CONFIG_GLOBAL    -> sandbox file (git's --global)
+#   GIT_CONFIG_NOSYSTEM  -> 1
+#   JB_SSH_GITHUB_CHECK  -> 0            (no network)
+#
+# The sshd step is NEVER run for real: it installs a Windows service. It is
+# covered by -DryRun only, and the one real-run case that touches it is
+# skipped on an elevated shell (a CI runner is one), where "not elevated"
+# would not hold and the step would actually run.
+#
+#   pwsh -NoProfile -File test/setup-system.Tests.ps1
+#
+# Exit status is the number of failed checks.
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $false
+
+$Src = Join-Path (Split-Path -Parent $PSScriptRoot) 'src/just_bashit'
+$Script = Join-Path $Src 'setup-system.ps1'
+$pass = 0; $fail = 0
+function Check($name, $cond) {
+    if ($cond) { $script:pass++; "  ok    $name" } else { $script:fail++; "  FAIL  $name" }
+}
+
+. (Join-Path $Src 'pkg.ps1')
+
+$root = Join-Path ([IO.Path]::GetTempPath()) "setup-system-test-$PID"
+if (Test-Path $root) { Remove-Item -Recurse -Force $root }
+New-Item -ItemType Directory -Path $root -Force | Out-Null
+$gitExe = (Get-Command git -CommandType Application | Select-Object -First 1).Source
+
+function Initialize-Sandbox {
+    $d = Join-Path $root ([guid]::NewGuid().ToString('N').Substring(0, 8))
+    New-Item -ItemType Directory -Path $d -Force | Out-Null
+    $d
+}
+
+function Invoke-Setup {
+    # Run setup-system.ps1 in a child inside a sandbox. Returns the exit
+    # code, all output, and the sandbox so a test can look at what was left.
+    param([string[]]$Arguments, [hashtable]$Environment = @{}, [string]$Sandbox)
+    if (-not $Sandbox) { $Sandbox = Initialize-Sandbox }
+    $vars = @{
+        USERPROFILE = $Sandbox; HOME = $Sandbox
+        GIT_CONFIG_GLOBAL = (Join-Path $Sandbox 'gitconfig'); GIT_CONFIG_NOSYSTEM = '1'
+        JB_SSH_GITHUB_CHECK = '0'
+        # The harness exports GIT_EDITOR=true; a test must not depend on the
+        # caller's environment either way.
+        GIT_EDITOR = $null; VISUAL = $null; EDITOR = $null
+        GIT_AUTHOR_NAME = $null; GIT_AUTHOR_EMAIL = $null
+    }
+    foreach ($k in $Environment.Keys) { $vars[$k] = $Environment[$k] }
+    $saved = @{}
+    foreach ($k in $vars.Keys) {
+        $saved[$k] = [Environment]::GetEnvironmentVariable($k)
+        [Environment]::SetEnvironmentVariable($k, $vars[$k])
+    }
+    try {
+        $out = & pwsh -NoProfile -File $Script @Arguments 2>&1 | Out-String
+        [pscustomobject]@{ Code = $LASTEXITCODE; Out = $out; Sandbox = $Sandbox }
+    } finally {
+        foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
+    }
+}
+
+function Get-SandboxGit {
+    param([string]$Sandbox, [string]$Key)
+    $f = Join-Path $Sandbox 'gitconfig'
+    if (-not (Test-Path $f)) { return $null }
+    $v = & $gitExe config --file $f --get $Key 2>$null
+    if ($LASTEXITCODE -eq 0) { "$v".Trim() }
+}
+
+# --- the two lists held equal to setup-system.sh -----------------------------
+"declarations"
+$sh = Get-Content -Raw (Join-Path $Src 'setup-system.sh')
+$ps = Get-Content -Raw $Script
+$shVer = [regex]::Match($sh, '_PS_VER="([^"]+)"').Groups[1].Value
+$psVer = [regex]::Match($ps, "\`$PwshVersion = '([^']+)'").Groups[1].Value
+Check "PwshVersion ($psVer) equals setup-system.sh _PS_VER ($shVer)" ($shVer -and $shVer -eq $psVer)
+$shIds = [regex]::Match($sh, '(?s)\[baseline\.winget\]\s*packages = \[(.*?)\]').Groups[1].Value
+$psIds = [regex]::Match($ps, '(?s)\[baseline\.winget\]\s*packages = \[(.*?)\]').Groups[1].Value
+$norm = { param($s) ([regex]::Matches($s, '"([^"]+)"') | ForEach-Object { $_.Groups[1].Value }) -join ',' }
+Check 'baseline winget ids equal setup-system.sh [baseline.winget]' (
+    (& $norm $shIds) -and ((& $norm $shIds) -eq (& $norm $psIds)))
+
+# --- argument validation -----------------------------------------------------
+"arguments"
+$r = Invoke-Setup -Arguments '-Steps', 'shell'
+Check 'step "shell" is refused with a reason, exit 2' (
+    $r.Code -eq 2 -and $r.Out -match "'shell' does not exist on native Windows" -and $r.Out -match 'no bash')
+$r = Invoke-Setup -Arguments '-Steps', 'certs'
+Check 'step "certs" is refused, exit 2' ($r.Code -eq 2 -and $r.Out -match "'certs' does not exist")
+$r = Invoke-Setup -Arguments '-Steps', 'bogus'
+Check 'unknown step: exit 2, lists the steps' ($r.Code -eq 2 -and $r.Out -match 'unknown step .bogus.')
+$r = Invoke-Setup -Arguments '-Steps', 'git,bogus'
+Check 'one bad step among good ones: nothing runs, exit 2' ($r.Code -eq 2 -and $r.Out -notmatch '==> git')
+$r = Invoke-Setup -Arguments '-Skip', 'shell', '-DryRun'
+Check '-Skip validates too' ($r.Code -eq 2)
+
+# --- dry run -----------------------------------------------------------------
+"dry run"
+$r = Invoke-Setup -Arguments '-DryRun', '-GitHubUser', 'someone'
+Check 'dry run: exit 0' ($r.Code -eq 0)
+foreach ($s in 'deps', 'folders', 'ssh', 'sshd', 'git', 'tools', 'pwsh', 'claude') {
+    Check "dry run: runs the $s step" ($r.Out -match "==> $s ")
+}
+Check 'dry run: no shell step on native Windows' ($r.Out -notmatch '==> shell')
+Check 'dry run: sshd plan names the pinned PowerShell and the agent' (
+    $r.Out -match "windows-sshd\.ps1 -GitHubUser 'someone' -PwshVersion '$psVer' -SshAgent")
+Check 'dry run: wrote no git config' (-not (Test-Path (Join-Path $r.Sandbox 'gitconfig')))
+Check 'dry run: created no .ssh' (-not (Test-Path (Join-Path $r.Sandbox '.ssh')))
+
+# Selection: only what is named runs.
+$r = Invoke-Setup -Arguments '-DryRun', '-Steps', 'git'
+Check '-Steps git runs git and nothing else' (
+    $r.Out -match '==> git ' -and $r.Out -notmatch '==> (deps|ssh|sshd|tools|claude) ')
+$r = Invoke-Setup -Arguments '-DryRun', '-Skip', 'deps,folders,sshd'
+Check '-Skip leaves those steps out' (
+    $r.Out -notmatch '==> (deps|folders|sshd) ' -and $r.Out -match '==> git ')
+
+# --- git ---------------------------------------------------------------------
+"git"
+$sb = Initialize-Sandbox
+& $gitExe config --file (Join-Path $sb 'gitconfig') init.defaultBranch trunk
+$r = Invoke-Setup -Sandbox $sb -Arguments '-Steps', 'git', '-Yes' -Environment @{
+    GIT_AUTHOR_NAME = 'Test User'; GIT_AUTHOR_EMAIL = 'test@example.com'; GIT_EDITOR = 'true'
+}
+Check 'git: exit 0' ($r.Code -eq 0)
+Check 'git: a default is set' ((Get-SandboxGit $sb 'push.autoSetupRemote') -eq 'true')
+Check 'git: an existing choice is left alone' ((Get-SandboxGit $sb 'init.defaultBranch') -eq 'trunk')
+Check 'git: identity comes from GIT_AUTHOR_*' (
+    (Get-SandboxGit $sb 'user.name') -eq 'Test User' -and (Get-SandboxGit $sb 'user.email') -eq 'test@example.com')
+# The harness exports GIT_EDITOR=true to keep git from opening an editor.
+# That is a per-process override, and persisting it would make every later
+# `git commit` in the user's own shells silently skip the message editor.
+Check 'git: GIT_EDITOR is NOT persisted as core.editor' (-not (Get-SandboxGit $sb 'core.editor'))
+Check 'git: core.sshCommand is Windows ssh.exe, forward slashes' (
+    (Get-SandboxGit $sb 'core.sshCommand') -match '^[A-Za-z]:/.*/OpenSSH/ssh\.exe$')
+$r = Invoke-Setup -Sandbox $sb -Arguments '-Steps', 'git', '-Yes' -Environment @{ VISUAL = 'notepad' }
+Check 'git: VISUAL is used for core.editor' ((Get-SandboxGit $sb 'core.editor') -eq 'notepad')
+$r = Invoke-Setup -Sandbox $sb -Arguments '-Steps', 'git', '-Yes'
+Check 're-run: sets nothing' ($r.Out -match '\(0 default\(s\) set, 0 identity value\(s\) set;')
+
+$sb = Initialize-Sandbox
+$r = Invoke-Setup -Sandbox $sb -Arguments '-Steps', 'git', '-Yes'
+Check 'git: no identity and -Yes: warns with the command, never guesses' (
+    $r.Out -match 'user\.email is not set - run: git config --global user\.email' -and
+    -not (Get-SandboxGit $sb 'user.email'))
+
+# --- ssh ---------------------------------------------------------------------
+"ssh"
+$sb = Initialize-Sandbox
+$r = Invoke-Setup -Sandbox $sb -Arguments '-Steps', 'ssh', '-Yes', '-KeyName', 'testbox'
+$key = Join-Path $sb '.ssh/testbox'
+Check 'ssh: exit 0' ($r.Code -eq 0)
+Check 'ssh: key pair created under the sandbox home' ((Test-Path $key) -and (Test-Path "$key.pub"))
+$keygen = Join-Path $env:SystemRoot 'System32\OpenSSH\ssh-keygen.exe'
+if (Test-Path $keygen) {
+    & $keygen -y -P '' -f $key *> $null
+    Check 'ssh: -Yes key has an EMPTY passphrase (not two literal quotes)' ($LASTEXITCODE -eq 0)
+}
+Check 'ssh: names the gh command to register it' ($r.Out -match "gh ssh-key add .*testbox\.pub --title 'testbox'")
+$before = (Get-FileHash $key).Hash
+$r = Invoke-Setup -Sandbox $sb -Arguments '-Steps', 'ssh', '-Yes', '-KeyName', 'testbox'
+Check 're-run: an existing key is kept, not regenerated' (
+    $r.Out -match 'existing key\(s\) found' -and (Get-FileHash $key).Hash -eq $before)
+$sb2 = Initialize-Sandbox
+$r = Invoke-Setup -Sandbox $sb2 -Arguments '-Steps', 'ssh', '-DryRun', '-KeyName', 'testbox'
+Check 'ssh: dry run creates no key' (-not (Test-Path (Join-Path $sb2 '.ssh')))
+
+# --- sshd --------------------------------------------------------------------
+"sshd"
+$r = Invoke-Setup -Arguments '-Steps', 'sshd', '-DryRun'  # no GitHub user known
+Check 'sshd: no GitHub user is a skip, not a failure' ($r.Code -eq 0)
+$r = Invoke-Setup -Arguments '-Steps', 'sshd', '-DryRun', '-GitHubUser', "x'; calc; '"
+Check 'sshd: a GitHub user with shell metacharacters is refused' (
+    $r.Code -eq 1 -and $r.Out -match 'not a GitHub user name')
+$r = Invoke-Setup -Arguments '-Steps', 'sshd', '-DryRun', '-GitHubUser', 'someone', '-SshdAllow', "1.2.3.4', 'x"
+Check 'sshd: an address with quotes is refused' ($r.Code -eq 1 -and $r.Out -match 'not an address')
+$r = Invoke-Setup -Arguments '-Steps', 'sshd', '-DryRun', '-GitHubUser', 'someone',
+    '-SshdAllow', '100.64.0.0/10,fd7a:115c:a1e0::/48'
+Check 'sshd: addresses are joined into -RemoteAddress' (
+    $r.Out -match "-RemoteAddress '100\.64\.0\.0/10,fd7a:115c:a1e0::/48'")
+if (-not (Test-JbElevated)) {
+    $r = Invoke-Setup -Arguments '-Steps', 'sshd', '-Yes', '-GitHubUser', 'someone'
+    Check 'sshd: -Yes and not elevated: skipped, never prompts, exit 0' (
+        $r.Code -eq 0 -and $r.Out -match 'skipped \(not elevated')
+} else {
+    "  skip  sshd -Yes case: this shell is elevated, where the step would really run"
+}
+
+Remove-Item -Recurse -Force $root
+"`n$pass passed, $fail failed"
+exit $fail
