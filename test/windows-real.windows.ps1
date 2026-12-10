@@ -126,6 +126,18 @@ $shell0 = (Get-ItemProperty -LiteralPath $regShellKey -ErrorAction SilentlyConti
 $rule0 = [bool](Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction SilentlyContinue)
 $wslRule0 = [bool](Get-NetFirewallRule -Name 'jb-sshd-wsl' -ErrorAction SilentlyContinue)
 
+# The WSL rule is only written when a WSL adapter exists, and a hosted runner
+# has none. Give it one when Hyper-V allows: an internal switch named WSL
+# makes the adapter `vEthernet (WSL)` that windows-sshd.ps1 scopes the rule
+# to. Where that is impossible the rule is asserted ABSENT instead (below).
+$madeSwitch = $false
+if ((Get-Command New-VMSwitch -ErrorAction SilentlyContinue) -and -not (Get-VMSwitch -Name WSL -ErrorAction SilentlyContinue)) {
+    try { New-VMSwitch -Name WSL -SwitchType Internal -ErrorAction Stop | Out-Null; $madeSwitch = $true }
+    catch { "    | no WSL switch: $($_.Exception.Message)" }
+}
+$wslAdapter = [bool](Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'vEthernet (WSL*' })
+"    | WSL adapter present for the rule: $wslAdapter"
+
 $key = Join-Path $Work 'k'
 & (Join-Path $sshBin 'ssh-keygen.exe') -q -t ed25519 -N '' -C 'jb-real-test' -f $key
 Check 'a throwaway ed25519 key was generated' ((Test-Path $key) -and (Test-Path "$key.pub"))
@@ -171,8 +183,11 @@ try {
     $authFile = if ($isAdmin) { $adminKeys } else { $userKeys }
     Check "the key is in the authorized-keys file sshd reads ($authFile)" (
         (Test-Path -LiteralPath $authFile) -and ((Get-Content -LiteralPath $authFile -Raw) -match [regex]::Escape($blob)))
-    Check 'the rescope task and the WSL firewall rule were registered' (
+    Check 'the rescope task was registered' (
         [bool](Get-ScheduledTask -TaskPath '\just-bashit\' -TaskName 'jb-sshd-wsl-rescope' -ErrorAction SilentlyContinue))
+    $ruleNow = [bool](Get-NetFirewallRule -Name 'jb-sshd-wsl' -ErrorAction SilentlyContinue)
+    Check "the jb-sshd-wsl firewall rule exists exactly when a WSL adapter does (adapter=$wslAdapter, rule=$ruleNow)" (
+        $ruleNow -eq $wslAdapter)
     Check 'the login shell is pwsh.exe' (
         (Get-ItemProperty -LiteralPath $regShellKey).DefaultShell -like '*\PowerShell\7\pwsh.exe')
 
@@ -188,8 +203,10 @@ try {
     $pw = & (Join-Path $sshBin 'ssh.exe') -v @sshArgs -o PubkeyAuthentication=no -o PreferredAuthentications=password `
         "$env:USERNAME@127.0.0.1" 'echo should-not-run' 2>&1 | ForEach-Object { "$_" }
     $offered = @($pw | Where-Object { $_ -match 'Authentications that can continue:' }) -join ' '
-    Check "the server offers publickey and not password ($offered)" (
-        ($offered -match 'publickey') -and ($offered -notmatch 'password') -and -not ($pw -match 'should-not-run'))
+    # Exactly publickey: password AND keyboard-interactive (a password prompt
+    # on Windows OpenSSH) are both refused.
+    Check "the server offers exactly publickey ($offered)" (
+        ($offered -match 'continue:\s*publickey\s*$') -and -not ($pw -match 'should-not-run'))
 } finally {
     # Everything the script made, undone, whatever failed above.
     Stop-Service sshd -Force -ErrorAction SilentlyContinue
@@ -204,6 +221,7 @@ try {
     else { Remove-ItemProperty -LiteralPath $regShellKey -Name DefaultShell -ErrorAction SilentlyContinue }
     if (-not $rule0) { Remove-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction SilentlyContinue }
     if (-not $wslRule0) { Remove-NetFirewallRule -Name 'jb-sshd-wsl' -ErrorAction SilentlyContinue }
+    if ($madeSwitch) { Remove-VMSwitch -Name WSL -Force -ErrorAction SilentlyContinue }
     Get-ScheduledTask -TaskPath '\just-bashit\' -ErrorAction SilentlyContinue |
         Unregister-ScheduledTask -Confirm:$false -ErrorAction SilentlyContinue
 }
