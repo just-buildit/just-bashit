@@ -28,7 +28,7 @@
 # fails on a _do_install arm this array omits. toml_discover_groups's own
 # help below is prose about this array and is not gated.
 # ---------------------------------------------------------------------------
-TOML_KNOWN_PMS=(apt pacman brew dnf zypper apk msys2 winget)
+TOML_KNOWN_PMS=(apt pacman brew dnf zypper apk winget)
 
 # ---------------------------------------------------------------------------
 # toml_strings
@@ -310,7 +310,7 @@ toml_discover_groups() {
 		Arguments:
 		  PM ...  Optional list of package manager names to recognise.
 		          Defaults to TOML_KNOWN_PMS: apt pacman brew dnf zypper
-		          apk msys2 winget.
+		          apk winget.
 
 		Examples:
 		  cat deps.toml | toml_discover_groups
