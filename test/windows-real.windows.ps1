@@ -213,6 +213,33 @@ try {
     # on Windows OpenSSH) are both refused.
     Check "the server offers exactly publickey ($offered)" (
         ($offered -match 'continue:\s*publickey\s*$') -and -not ($pw -match 'should-not-run'))
+
+    # The config this script wrote must also pass sshd -t on the OLDER
+    # Windows OpenSSH builds still in the field (in-box 7.7p1, 8.1p1, 8.6p1;
+    # KbdInteractiveAuthentication has been a keyword since well before
+    # 8.7, but that is read from the source, so it is run here against real
+    # binaries). Each zip is pinned by SHA-256; a hash mismatch fails.
+    $old = @(
+        @{ Tag = 'v8.1.0.0p1-Beta'; Sha = 'c99240af89452610f66b7ce54c4fa3180b66aae2bc326afc2aac8fc1dd48f488' },
+        @{ Tag = 'V8.6.0.0p1-Beta'; Sha = '9f9215dc0b823264d52603f4767d8531880ddfa9aedf16404923814c0ab086b7' })
+    foreach ($o in $old) {
+        $zip = Join-Path $Work "$($o.Tag).zip"
+        Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/PowerShell/Win32-OpenSSH/releases/download/$($o.Tag)/OpenSSH-Win64.zip" -OutFile $zip
+        $sha = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+        Check "the pinned $($o.Tag) zip matches its SHA-256 ($sha)" ($sha -eq $o.Sha)
+        if ($sha -ne $o.Sha) { continue }
+        $dir = Join-Path $Work "old-$($o.Tag)"
+        Expand-Archive -LiteralPath $zip -DestinationPath $dir -Force
+        $oldSshd = Get-ChildItem -LiteralPath $dir -Recurse -Filter sshd.exe | Select-Object -First 1
+        $oldCfg = Join-Path $Work "sshd_config.$($o.Tag)"
+        Copy-Item -LiteralPath $config -Destination $oldCfg
+        $good = & $oldSshd.FullName -t -f $oldCfg 2>&1 | ForEach-Object { "$_" }
+        Check "$($o.Tag) sshd -t accepts the config windows-sshd.ps1 wrote ($($good -join ' | '))" ($LASTEXITCODE -eq 0)
+        # A control, so the check above cannot be a binary that accepts anything.
+        Add-Content -LiteralPath $oldCfg -Value 'NoSuchKeyword yes'
+        $null = & $oldSshd.FullName -t -f $oldCfg 2>&1
+        Check "$($o.Tag) sshd -t rejects a config with an unknown keyword" ($LASTEXITCODE -ne 0)
+    }
 } finally {
     # Everything the script made, undone, whatever failed above.
     Stop-Service sshd -Force -ErrorAction SilentlyContinue
