@@ -294,6 +294,43 @@ function Add-JbWingetLinkDir { Log 'linkdir' }
 function Get-PwshExe { $env:T_PWSH }
 function Invoke-WebRequest { param($Uri, $OutFile) Set-Content -LiteralPath $OutFile -Value $env:T_INSTALLER }
 '@
+# Every function a stub block defines must also be defined in setup-system.ps1
+# (read from the AST), or a rename of the product helper would leave the lifted
+# function calling the stub and still passing. The names that are cmdlets
+# overridden on purpose (Get-Command, Invoke-WebRequest) and the test's own
+# Log are not product helpers.
+$stubOnly = 'Get-Command', 'Invoke-WebRequest', 'Log'
+function Get-StubDrift {
+    param([string]$StubText, [string[]]$Defined)
+    $stubAst = [Management.Automation.Language.Parser]::ParseInput($StubText, [ref]$null, [ref]$null)
+    $names = $stubAst.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] }, $true) |
+        ForEach-Object { $_.Name }
+    @($names | Where-Object { $_ -notin $stubOnly -and $_ -notin $Defined })
+}
+# Defined = setup-system.ps1's own functions plus those of the scripts it
+# dot-sources (Get-JbWinget and friends live in pkg.ps1), found from the AST.
+function Get-DefinedFunction {
+    param([string]$Text, [hashtable]$Override = @{})
+    $a = [Management.Automation.Language.Parser]::ParseInput($Text, [ref]$null, [ref]$null)
+    $defs = @($a.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] }, $true) | ForEach-Object { $_.Name })
+    $dots = $a.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] -and
+            $n.InvocationOperator -eq [Management.Automation.Language.TokenKind]::Dot }, $true)
+    foreach ($d in $dots) {
+        if ($d.Extent.Text -match "'([\w.-]+\.ps1)'") {
+            $f = $Matches[1]
+            $t = if ($Override.ContainsKey($f)) { $Override[$f] } else { [IO.File]::ReadAllText((Join-Path $Src $f)) }
+            $defs += Get-DefinedFunction $t
+        }
+    }
+    $defs
+}
+$stubText = $stubHead + "`n" + $agentStubs + "`n" + $claudeStubs
+$main = [IO.File]::ReadAllText($Script)
+$drift = @(Get-StubDrift $stubText @(Get-DefinedFunction $main))
+Check "every stubbed helper is defined in setup-system.ps1 or a script it dot-sources (missing: $($drift -join ', '))" ($drift.Count -eq 0)
+$renamedPkg = ([IO.File]::ReadAllText((Join-Path $Src 'pkg.ps1'))) -replace 'function Get-JbWinget \{', 'function Get-JbWingetRenamed {'
+Check 'the drift check goes red when a product helper is renamed (a copy of pkg.ps1 renames Get-JbWinget)' (
+    (Get-StubDrift $stubText @(Get-DefinedFunction $main @{ 'pkg.ps1' = $renamedPkg })) -contains 'Get-JbWinget')
 function Invoke-Lifted {
     param([string[]]$Function, [string]$Stubs, [string]$Body, [hashtable]$Environment = @{}, [string]$LibFrom)
     $sb = Initialize-Sandbox
