@@ -127,3 +127,4 @@ An **undefined** variable is an error, never an empty string — see
 ## Authors
 
 Matthew T. Hunter, Ph.D. and Claude Code et al. (AI Assistance)
+Run it from Git Bash.
