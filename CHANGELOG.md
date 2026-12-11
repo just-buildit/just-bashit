@@ -2,6 +2,18 @@
 
 ## [0.16.0] - 2026-12-10
 
+### Added
+
+- **Native Windows: jbx runs in PowerShell with no bash.** `get-jb.ps1`
+    now installs jbx with no bash, Git for Windows or uv, and these
+    PowerShell scripts replace the bash ones on Windows:
+    `just-runit.ps1` (a native `jbx`), `setup-system.ps1` (machine
+    setup), `install-deps.ps1` (the dependency installer) and
+    `update-path.ps1` (updates the user Path in the registry and
+    tells running programs). CI runs them on a native Windows
+    PowerShell leg, including real runs of the sshd setup, winget and
+    the registry Path update.
+
 ### Security
 
 - **`windows-sshd.ps1`'s key-only config now also turns off
@@ -35,6 +47,21 @@
     Claude Code) now runs with `PROCESSOR_ARCHITECTURE` set to the
     machine's value, so an emulated x64 PowerShell on ARM64 gets the
     native build, as the bash path did.
+
+- **`setup-system --template-profile` writes a PowerShell profile for a
+    PowerShell target.** Given a `.ps1` path (such as `$PROFILE`), or
+    when its stdout is read by PowerShell, it now writes
+    `profile-template.ps1` instead of the POSIX sh template, which made
+    every new session open on parse errors. Profiles are only ever
+    written under the local `%USERPROFILE%\Documents`, never into a
+    OneDrive folder; `get-jb.ps1` warns, naming
+    `jbx setup-system -s folders`, when Windows still redirects
+    Documents.
+
+- **`get-jb.sh` names a temp file it cannot make.** The download target
+    is now made in `${TMPDIR:-/tmp}`, and when `mktemp` fails the install
+    stops there, naming the directory, before any fetch. It used to
+    report "failed to download jb" for a download that was never tried.
 
 ### Changed
 
