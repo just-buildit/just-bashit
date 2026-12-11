@@ -515,6 +515,16 @@ host on PATH in a Developer PowerShell or Command Prompt. Its companion
 `Microsoft.VisualStudio.Component.VC.Llvm.ClangToolset` is MSBuild's
 `ClangCL` platform toolset, needed only to build a `.vcxproj` with it.
 
+Installing the toolchain does not put it on `PATH`. A **Developer PowerShell
+for VS** has it; a plain PowerShell 7 window gets the same environment from
+canonical's `msvc-env.ps1`, which runs `vcvarsall.bat` and applies what it
+changed to the session (and to `$GITHUB_ENV` on a runner):
+
+```powershell
+irm https://just-buildit.github.io/scripts/msvc-env.ps1 -OutFile msvc-env.ps1
+./msvc-env.ps1 x64
+```
+
 That one list is both the probe and the install, so the two cannot disagree.
 The probe replaces the id probe for that package:
 
