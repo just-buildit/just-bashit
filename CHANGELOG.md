@@ -4,12 +4,21 @@
 
 ### Added
 
+- **`just-runit secret`: a `creds` backend, so no key file is needed on Linux.**
+    `--backend creds` stores the value with `systemd-creds encrypt --user`
+    (systemd 256+, running as init): bound to your user and the machine's TPM2
+    where there is one, and to the secret's name. It is the default when there
+    is no `default_backend` and no gpg secret key, ahead of age. For age
+    without a raw key, `age-plugin-tpm` identities and `age1tpm1...`
+    recipients already work (documented, tested).
+
 - **Native Windows: `jbx secret`.** `secret.ps1` is the PowerShell twin of
     `just-runit secret` (set, get, run, list, rm, migrate, rekey; gpg and age;
     the same recipients config), with ACL checks in place of file modes and a
     new **`dpapi` backend**: the secret is encrypted to your Windows account,
     so there is no key file on disk, and it is the default when there is no
     gpg key. `get` needs `--show` or `--clip` under jbx.
+
 - **Native Windows: winget is installed when it is missing.**
     `get-jb.ps1`, `install-deps.ps1` and `setup-system`'s `tools` step
     add App Installer (register the user's copy, else download

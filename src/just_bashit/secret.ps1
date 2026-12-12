@@ -528,7 +528,8 @@ function Read-JbSecretValue {
         # the one place the value is made: drop it, or a stored token carries
         # three bytes in front and fails to authenticate.
         if ($b.Length -ge 3 -and $b[0] -eq 0xEF -and $b[1] -eq 0xBB -and $b[2] -eq 0xBF) {
-            $b = $b[3..($b.Length - 1)]
+            # Assigned, not an `if` expression: that would unroll an empty array to $null.
+            if ($b.Length -gt 3) { $b = $b[3..($b.Length - 1)] } else { $b = [byte[]]::new(0) }
         }
         # PowerShell hands a string over as text plus a newline; that final
         # line ending is not part of the value (bash's `printf %s` has none).

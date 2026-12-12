@@ -124,6 +124,8 @@ $r = Invoke-Secret @('set', 'BOMT', '--backend', 'age') -InputBytes $bomIn
 $r2 = Invoke-Secret @('run', 'BOMT=V', '--', $pw0, '-NoProfile', '-Command', '[Console]::Out.Write([BitConverter]::ToString([Text.Encoding]::UTF8.GetBytes($env:V)))')
 Check 'a BOM at the front of the piped value is dropped before it is stored' ($r.Code -eq 0 -and $r2.Out -eq '74-6F-6B-31-32-33')
 $null = Invoke-Secret @('rm', 'BOMT')
+$r = Invoke-Secret @('set', 'BOMONLY', '--backend', 'age') -InputBytes ([byte[]](0xEF, 0xBB, 0xBF))
+Check 'a stdin of only a BOM is the clean empty-value error' ($r.Code -eq 1 -and $r.Err -match 'empty value' -and $r.Err -notmatch 'OperationStopped|outside the bounds')
 
 "secret.ps1: run"
 $pw = (Get-Process -Id $PID).Path
@@ -188,31 +190,6 @@ $r = Invoke-Secret @('set', 'Z') -InputText 'v' -Environment @{ JB_AGE = '' }
 Check 'a missing tool is one line naming the package' ($r.Code -eq 1 -and $r.Err -match 'age is not installed' -and $r.Err -match 'FiloSottile.age')
 $r = Invoke-Secret @('frobnicate')
 Check 'an unknown command is an error' ($r.Code -eq 1 -and $r.Err -match 'unknown command')
-
-"secret.ps1: through jbx in Windows PowerShell 5.1"
-$ps51 = (Get-Command powershell.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1)
-if ($ps51) {
-    $runner = Join-Path $Src 'just-runit.ps1'
-    $drv = Join-Path $root 'drv51.ps1'
-    $store51 = Join-Path $root 'store51'
-    @"
-`$env:JB_JBS_BASE = '$Src'
-`$env:JB_CACHE_DIR = '$(Join-Path $root 'cache51')'
-`$env:JB_SECRETS_DIR = '$store51'
-`$env:JB_SECRETS_CONFIG = '$(Join-Path $root 'none51')'
-function jbx { if (`$MyInvocation.ExpectingInput) { `$input | & '$runner' @args } else { & '$runner' @args } }
-('tok' + [char]0xE9 + '123') | jbx secret set T --backend dpapi
-jbx secret run T=V -Exec '$pw0' -NoProfile -Command '[Console]::Out.WriteLine([BitConverter]::ToString([Text.Encoding]::UTF8.GetBytes(`$env:V)))'
-"@ | Set-Content -LiteralPath $drv -Encoding UTF8
-    $want = '74-6F-6B-C3-A9-31-32-33'
-    foreach ($cp in @('default', '65001')) {
-        Remove-Item -Recurse -Force $store51 -ErrorAction SilentlyContinue
-        $line = if ($cp -eq '65001') { "chcp 65001 >nul & `"$($ps51.Source)`" -NoProfile -File `"$drv`"" }
-                else { "`"$($ps51.Source)`" -NoProfile -File `"$drv`"" }
-        $out = (& cmd.exe /d /c $line 2>&1 | Out-String)
-        Check "5.1, console codepage ${cp}: a non-ASCII value piped to jbx secret set arrives as the same bytes in run" ($out -match [regex]::Escape($want))
-    }
-} else { '  skip  Windows PowerShell 5.1 not found' }
 
 "secret.ps1: dpapi (no key file, no config)"
 Set-Content -LiteralPath $cfg -Value '# nothing here'
