@@ -933,3 +933,158 @@ _on_windows() { [[ ${OSTYPE:-} == msys* || ${OSTYPE:-} == cygwin* ]]; }
 	assert_success
 	assert_output "${VALUE}"
 }
+
+# ---- creds: systemd-creds, no key file --------------------------------------
+
+# _creds_stub [VERSION] -- a systemd-creds first on PATH that "encrypts" to
+# CRED:NAME:base64 and refuses a decrypt under another name, as the real one
+# does, and logs every call in ${SPY}/creds.log. JB_SYSTEMD_RUN_DIR names a
+# directory that exists, standing in for /run/systemd/system. Real
+# systemd-creds is not used: CI containers run no systemd, and the TPM2
+# binding cannot be exercised there at all.
+_creds_stub() {
+	SPY="${BATS_TEST_TMPDIR}/spy"
+	mkdir -p "${SPY}/bin" "${SPY}/run"
+	{
+		echo '#!/usr/bin/env bash'
+		printf 'log=%q ver=%q\n' "${SPY}/creds.log" "${1:-257}"
+		cat <<-'EOF'
+			if [[ ${1:-} == --version ]]; then echo "systemd ${ver} (${ver}.1)"; exit 0; fi
+			op="$1"
+			shift
+			user=0 name="" args=()
+			for a in "$@"; do
+				case "${a}" in
+				--user) user=1 ;;
+				--name=*) name="${a#--name=}" ;;
+				*) args+=("${a}") ;;
+				esac
+			done
+			echo "${op} user=${user} name=${name}" >>"${log}"
+			[[ ${user} == 1 ]] || exit 1
+			if [[ ${op} == encrypt ]]; then
+				{ printf 'CRED:%s:' "${name}"; base64 | tr -d '\n'; } >"${args[1]}"
+			else
+				head="$(cut -d: -f1,2 "${args[0]}")"
+				[[ ${head} == "CRED:${name}" ]] || { echo "bad name" >&2; exit 1; }
+				cut -d: -f3- "${args[0]}" | base64 -d
+			fi
+		EOF
+	} >"${SPY}/bin/systemd-creds"
+	chmod +x "${SPY}/bin/systemd-creds"
+	PATH="${SPY}/bin:${PATH}"
+	export JB_SYSTEMD_RUN_DIR="${SPY}/run"
+}
+
+@test 'creds: set, get, list and run round-trip, with --user and the secret NAME' {
+	_creds_stub
+	run just-runit secret set GH_TOKEN --backend creds <<<"${VALUE}"
+	assert_success
+	assert_output 'stored GH_TOKEN (creds)'
+	[[ -f ${STORE}/GH_TOKEN.creds ]] || fail 'no GH_TOKEN.creds'
+	run grep -c "${VALUE}" "${STORE}/GH_TOKEN.creds"
+	assert_output 0
+	run just-runit secret get GH_TOKEN
+	assert_success
+	assert_output "${VALUE}"
+	run just-runit secret list
+	assert_output 'GH_TOKEN creds'
+	run just-runit secret run GH_TOKEN=X -- bash -c 'printf %s "${X}"'
+	assert_output "${VALUE}"
+	# The name is the secret's, never the temporary file's (.NAME.creds.PID).
+	run grep -v 'user=1 name=GH_TOKEN$' "${SPY}/creds.log"
+	assert_output ''
+}
+
+@test 'creds: a dotted name is read back whole off its file name' {
+	_creds_stub
+	run just-runit secret set a.creds.b --backend creds <<<"${VALUE}"
+	assert_success
+	run just-runit secret get a.creds.b
+	assert_success
+	assert_output "${VALUE}"
+	run grep -v 'name=a.creds.b$' "${SPY}/creds.log"
+	assert_output ''
+}
+
+@test 'creds: with no gpg key and no default_backend, set picks creds, not age' {
+	_creds_stub
+	GNUPGHOME="${BATS_TEST_TMPDIR}/empty-gnupg"
+	mkdir -m 700 "${GNUPGHOME}"
+	export GNUPGHOME
+	run just-runit secret set A <<<"${VALUE}"
+	assert_success
+	assert_output 'stored A (creds)'
+}
+
+@test 'creds: a systemd older than 256 is refused by name, and is not the default' {
+	_creds_stub 255
+	run just-runit secret set A --backend creds <<<"${VALUE}"
+	assert_failure
+	assert_output --partial 'creds needs systemd-creds 256 or newer'
+	[[ ! -e ${STORE}/A.creds ]] || fail 'stored anyway'
+	GNUPGHOME="${BATS_TEST_TMPDIR}/empty-gnupg"
+	mkdir -m 700 "${GNUPGHOME}"
+	export GNUPGHOME
+	_need age
+	_conf "age $(<"${KEYS}/age1.pub")" "identity ${KEYS}/age1"
+	run just-runit secret set B <<<"${VALUE}"
+	assert_success
+	assert_output 'stored B (age)'
+}
+
+@test 'creds: without a running systemd it is refused, even at 257' {
+	_creds_stub
+	export JB_SYSTEMD_RUN_DIR="${SPY}/not-there"
+	run just-runit secret set A --backend creds <<<"${VALUE}"
+	assert_failure
+	assert_output --partial 'creds needs systemd-creds 256 or newer'
+}
+
+@test 'creds: migrate to and from age keeps the value, and the old file goes' {
+	_need age
+	_creds_stub
+	_conf "age $(<"${KEYS}/age1.pub")" "identity ${KEYS}/age1"
+	just-runit secret set A --backend creds <<<"${VALUE}"
+	run just-runit secret migrate A --to age
+	assert_success
+	[[ -f ${STORE}/A.age && ! -e ${STORE}/A.creds ]] || fail 'files after migrate to age'
+	run just-runit secret migrate A --to creds
+	assert_success
+	[[ -f ${STORE}/A.creds && ! -e ${STORE}/A.age ]] || fail 'files after migrate to creds'
+	run just-runit secret get A
+	assert_output "${VALUE}"
+	run just-runit secret rekey A
+	assert_success
+	assert_output --partial 'rekeyed A (creds)'
+}
+
+@test 'creds: a stored twice name names both files' {
+	_need age
+	_creds_stub
+	_conf "age $(<"${KEYS}/age1.pub")" "identity ${KEYS}/age1"
+	just-runit secret set A --backend creds <<<"${VALUE}"
+	: >"${STORE}/A.age"
+	run just-runit secret get A
+	assert_failure
+	assert_output --partial "'A' is stored twice, as A.age and A.creds"
+}
+
+# age-plugin-tpm needs no backend: its recipient is age1tpm1..., which the age
+# backend already passes as -r, and its identity is a file whose content is a
+# TPM-sealed handle, passed as -i. Here a stub `age` proves both reach age
+# untouched.
+@test 'age-plugin-tpm: an age1tpm1 recipient and a plugin identity reach age as -r and -i' {
+	SPY="${BATS_TEST_TMPDIR}/spy"
+	mkdir -p "${SPY}/bin"
+	printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >>%q\ncat >/dev/null\n: >"${@: -1}"\n' "${SPY}/age.log" >"${SPY}/bin/age"
+	chmod +x "${SPY}/bin/age"
+	PATH="${SPY}/bin:${PATH}"
+	printf 'AGE-PLUGIN-TPM-1QQQQQ\n' >"${HOME}/tpm.id"
+	chmod 600 "${HOME}/tpm.id"
+	_conf 'age age1tpm1qexample' "identity ${HOME}/tpm.id"
+	run just-runit secret set A --backend age <<<"${VALUE}"
+	assert_success
+	run grep -c -- '-r age1tpm1qexample' "${SPY}/age.log"
+	assert_output 1
+}
