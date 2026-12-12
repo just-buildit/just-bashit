@@ -456,6 +456,11 @@ $InformationPreference = 'SilentlyContinue'
 try {
     Sync-SshdDefaultShell -Shell 'C:\x\pwsh.exe' -Key $tk
     Check 'login shell: a missing key is created and set' ((Get-ItemProperty -LiteralPath $tk).DefaultShell -eq 'C:\x\pwsh.exe')
+    # The key exists but has no DefaultShell yet (a fresh OpenSSH install):
+    # strict mode makes reading the missing property throw.
+    Remove-ItemProperty -LiteralPath $tk -Name DefaultShell
+    Sync-SshdDefaultShell -Shell 'C:\x\pwsh.exe' -Key $tk
+    Check 'login shell: a key that exists with no DefaultShell value yet is set, not an error' ((Get-ItemProperty -LiteralPath $tk).DefaultShell -eq 'C:\x\pwsh.exe')
     $script:writes = 0
     $refuse = { param($Key, $Shell) $script:writes++; throw "Requested registry access is not allowed ($Key, $Shell)." }
     $msg = (Sync-SshdDefaultShell -Shell 'C:\x\pwsh.exe' -Key $tk -Writer $refuse 6>&1 | Out-String)

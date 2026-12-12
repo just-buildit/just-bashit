@@ -658,7 +658,10 @@ function Sync-SshdDefaultShell {
     )
     $current = $null
     if (Test-Path -LiteralPath $Key) {
-        $current = (Get-ItemProperty -LiteralPath $Key -ErrorAction SilentlyContinue).DefaultShell
+        # The key can exist with no DefaultShell value yet (a fresh capability
+        # install); under strict mode reading a missing property throws.
+        $prop = (Get-ItemProperty -LiteralPath $Key -ErrorAction SilentlyContinue).PSObject.Properties['DefaultShell']
+        if ($prop) { $current = $prop.Value }
     }
     if ($current -eq $Shell) {
         Write-Information "  ok    login shell $Shell (already set)"
