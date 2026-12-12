@@ -23,7 +23,11 @@
     pwsh -NoProfile -File test/run-pwsh-tests.ps1
 #>
 [CmdletBinding()]
-param([ValidateSet('7', '5.1', 'all')][string]$Edition = 'all')
+param(
+    [ValidateSet('7', '5.1', 'all')][string]$Edition = 'all',
+    # Wall-clock limit per test file and edition; a hung one fails, named.
+    [int]$FileTimeoutSec = 300
+)
 
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
@@ -35,6 +39,7 @@ $Editions = [ordered]@{
     'windows-folders.windows.ps1' = 'both'
     'install-deps.Tests.ps1'     = '7'
     'setup-system.Tests.ps1'     = '7'
+    'secret.Tests.ps1'           = '7'
     'windows-real.windows.ps1'   = '7'
 }
 
@@ -71,6 +76,58 @@ if ($PSVersionTable.PSVersion.Major -lt 7) {
 }
 $ps51 = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 
+
+function Invoke-Bounded {
+    <#
+    .SYNOPSIS
+        Run one test file, streaming its output, with a wall-clock limit.
+        Past the limit the child tree is killed and what it printed stays
+        in the log; the result is code -999, so one hung test is a named
+        failure and not a cancelled job.
+    #>
+    param([string]$Exe, [string[]]$Arguments, [int]$TimeoutSec)
+    $psi = [Diagnostics.ProcessStartInfo]::new($Exe)
+    foreach ($a in $Arguments) { $psi.ArgumentList.Add($a) }
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardInput = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $p = [Diagnostics.Process]::Start($psi)
+    $p.StandardInput.Close()
+    $lines = [Collections.Generic.List[string]]::new()
+    $pending = @{ o = $p.StandardOutput.ReadLineAsync(); e = $p.StandardError.ReadLineAsync() }
+    $readers = @{ o = $p.StandardOutput; e = $p.StandardError }
+    $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSec)
+    $timedOut = $false
+    # Poll both streams: a line is printed the moment it arrives, so the log
+    # of a hung test shows exactly where it stopped.
+    while ($pending.Count -gt 0) {
+        if ([DateTime]::UtcNow -gt $deadline) { $timedOut = $true; break }
+        $null = [Threading.Tasks.Task]::WaitAny(@($pending.Values), 200)
+        foreach ($k in @($pending.Keys)) {
+            $t = $pending[$k]
+            if (-not $t.IsCompleted) { continue }
+            $line = $t.Result
+            if ($null -eq $line) { $pending.Remove($k); continue }
+            $lines.Add($line); [Console]::Out.WriteLine($line)
+            $pending[$k] = $readers[$k].ReadLineAsync()
+        }
+        # Exited, with a daemon still holding a pipe: stop once drained.
+        if ($p.HasExited -and -not ($pending.Values | Where-Object { $_.IsCompleted })) {
+            if (-not $p.WaitForExit(1000)) { continue }
+            Start-Sleep -Milliseconds 500
+            if (-not ($pending.Values | Where-Object { $_.IsCompleted })) { break }
+        }
+    }
+    if ($timedOut) {
+        $p.Kill($true)
+        [Console]::Out.WriteLine("TIMEOUT: $(Split-Path -Leaf ($Arguments | Select-Object -Last 1)) ran past $TimeoutSec s and was killed")
+        return @{ Code = -999; Lines = @($lines) }
+    }
+    $null = $p.WaitForExit(5000)
+    @{ Code = $p.ExitCode; Lines = @($lines) }
+}
+
 $failed = @()
 $ran = 0
 foreach ($n in $Editions.Keys) {
@@ -90,14 +147,16 @@ foreach ($n in $Editions.Keys) {
     }
     foreach ($r in $runs) {
         [Console]::Out.WriteLine("::group::$n ($($r[0]))")
-        $lines = @(& $r[1] @($r[2]) 2>&1 | ForEach-Object { "$_"; [Console]::Out.WriteLine("$_") })
-        $code = $LASTEXITCODE
+        $res = Invoke-Bounded -Exe $r[1] -Arguments $r[2] -TimeoutSec $FileTimeoutSec
+        $lines = $res.Lines
+        $code = $res.Code
         [Console]::Out.WriteLine('::endgroup::')
         $ran++
         # Every test ends "N passed, M failed". A script that exits 0 having
         # run no checks (an early exit, everything skipped) must not pass.
         $summary = $lines | Where-Object { $_ -match '^(\d+) passed, (\d+) failed' } | Select-Object -Last 1
-        if ($code -ne 0) { $failed += "$n ($($r[0])): exit $code" }
+        if ($code -eq -999) { $failed += "$n ($($r[0])): timed out after $FileTimeoutSec s" }
+        elseif ($code -ne 0) { $failed += "$n ($($r[0])): exit $code" }
         elseif (-not $summary -or [int]($summary -replace '^(\d+) passed.*', '$1') -lt 1) {
             $failed += "$n ($($r[0])): exit 0 but no 'N passed' line with N>0 (ran no checks?)"
         }

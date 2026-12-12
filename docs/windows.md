@@ -32,8 +32,10 @@ environment as a Developer PowerShell from `msvc-env.ps1` (see
 [install-deps](install-deps.md#windows)). Options are PowerShell's: `-DryRun`,
 `-Steps`, `-Skip`, not `--dry-run`, `-s`, `-x`.
 
-Native `jbx` runs **PowerShell scripts**. It does not run the bash libraries or
-`just-runit secret`; it says so and points at WSL rather than guessing.
+Native `jbx` runs **PowerShell scripts**. It does not run the bash libraries;
+it says so and points at WSL rather than guessing. Encrypted secrets are
+`jbx secret` (`secret.ps1`), with a `dpapi` backend that needs no key file:
+[`secret` on native Windows](just-runit.md#secret-on-native-windows).
 
 ## WSL
 

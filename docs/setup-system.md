@@ -43,7 +43,7 @@ Linux (including WSL), macOS, and **native Windows**. It runs ephemerally via
 
 !!! note "Which entry point on which OS"
 
-    The bash tools -- this script, `install-deps.sh`, `just-runit secret`,
+    The bash tools -- this script, `install-deps.sh`, the bash `just-runit secret`,
     `windows.sh`, [`ssh-to-windows`](ssh-to-windows.md) -- are for **Linux,
     macOS and WSL**. **Native Windows** has its own PowerShell entry points,
     and needs no bash anywhere: `setup-system.ps1`,
