@@ -52,6 +52,11 @@ $store = Join-Path $root 'store'
 $cfgDir = Join-Path $root 'cfg'
 $cfg = Join-Path $cfgDir 'recipients'
 New-Item -ItemType Directory -Path $cfgDir -Force | Out-Null
+# Every child runs gpg in this home, never the runner's own keyring; its
+# daemons are killed at the end. Forward slashes: Git's MSYS gpg misreads C:\.
+$gh0 = (Join-Path $root 'gnupg0') -replace '\\\\', '/'
+New-Item -ItemType Directory -Path $gh0 -Force | Out-Null
+$env:GNUPGHOME = $gh0
 $ident = Join-Path $root 'age.key'
 & $ageKeygen.Source -o $ident 2>$null
 $pub = @((Get-Content $ident) | Where-Object { $_ -match '^# public key: (.+)$' } |
@@ -60,10 +65,14 @@ $pub = @((Get-Content $ident) | Where-Object { $_ -match '^# public key: (.+)$' 
 function Write-Cfg([string[]]$Lines) { Set-Content -LiteralPath $cfg -Value $Lines }
 Write-Cfg @("age $pub", "identity $ident", 'default_backend age')
 
-function Invoke-Secret {
-    param([string[]]$Arguments, [string]$InputText, [byte[]]$InputBytes, [hashtable]$Environment = @{})
+# Seconds each stage of a child may take; the sabotage proof shrinks them.
+$ChildExitSec = 60
+$ChildPipeSec = 10
+
+function Start-Child {
+    param([string[]]$Arguments, [hashtable]$Environment = @{})
     $psi = [Diagnostics.ProcessStartInfo]::new((Get-Process -Id $PID).Path)
-    foreach ($a in @('-NoProfile', '-File', $Script) + $Arguments) { $psi.ArgumentList.Add($a) }
+    foreach ($a in $Arguments) { $psi.ArgumentList.Add($a) }
     $psi.UseShellExecute = $false
     $psi.RedirectStandardInput = $true
     $psi.RedirectStandardOutput = $true
@@ -71,48 +80,65 @@ function Invoke-Secret {
     $psi.Environment['JB_SECRETS_DIR'] = $store
     $psi.Environment['JB_SECRETS_CONFIG'] = $cfg
     foreach ($k in $Environment.Keys) { $psi.Environment[$k] = $Environment[$k] }
-    $p = [Diagnostics.Process]::Start($psi)
+    [Diagnostics.Process]::Start($psi)
+}
+
+function Write-Hang {
+    param([string]$What, [string]$Stage)
+    # [Console], not the pipeline: this must reach the log, not the caller.
+    [Console]::Out.WriteLine("  HANG  $(($What -split "`n")[0]) stuck at: $Stage")
+    foreach ($pr in @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -match "^(gpg|gpg-agent|keyboxd|dirmngr)\.exe$" })) {
+        [Console]::Out.WriteLine("  HANG    $($pr.Name) pid $($pr.ProcessId) parent $($pr.ParentProcessId)")
+    }
+}
+
+function Complete-Child {
+    <#
+    .SYNOPSIS
+        Wait for a child with a bound on EVERY stage: exit, then stdout, then
+        stderr. Nothing here blocks forever; a stage that overruns is named
+        (HANG) and the call returns with what it has, code -999.
+    #>
+    param($Process, $OutTask, $ErrTask, [string]$What)
+    $stage = $null
+    if (-not $Process.WaitForExit($ChildExitSec * 1000)) {
+        $stage = "exit (child alive after $ChildExitSec s)"
+        $Process.Kill($true)
+    }
+    # After exit a daemon the child started may still hold the pipe, so EOF
+    # never comes: read what arrived and move on.
+    $so = ''; $se = ''
+    if ($OutTask.Wait($ChildPipeSec * 1000)) { $so = $OutTask.Result }
+    elseif (-not $stage) { $stage = "stdout (child exited, pipe held open $ChildPipeSec s)" }
+    if ($ErrTask.Wait($ChildPipeSec * 1000)) { $se = $ErrTask.Result }
+    elseif (-not $stage) { $stage = "stderr (child exited, pipe held open $ChildPipeSec s)" }
+    if ($stage) {
+        Write-Hang -What $What -Stage $stage
+        return @{ Code = -999; Out = $so; Err = "HANG at $stage`n$se" }
+    }
+    @{ Code = $Process.ExitCode; Out = $so; Err = $se }
+}
+
+function Invoke-Secret {
+    param([string[]]$Arguments, [string]$InputText, [byte[]]$InputBytes, [hashtable]$Environment = @{})
+    $p = Start-Child (@('-NoProfile', '-File', $Script) + $Arguments) $Environment
     $o = $p.StandardOutput.ReadToEndAsync(); $e = $p.StandardError.ReadToEndAsync()
     if ($null -ne $InputBytes) { $p.StandardInput.BaseStream.Write($InputBytes, 0, $InputBytes.Length); $p.StandardInput.BaseStream.Flush() }
     elseif ($null -ne $InputText) { $p.StandardInput.Write($InputText) }
     $p.StandardInput.Close()
-    # A hang becomes a named failure: kill the child after 60 s and show
-    # whatever it printed; the code is one no real run produces.
-    if (-not $p.WaitForExit(60000)) {
-        $p.Kill($true)
-        $null = $o.Wait(2000); $null = $e.Wait(2000)
-        $so = if ($o.IsCompleted) { $o.Result } else { '' }
-        $se = if ($e.IsCompleted) { $e.Result } else { '' }
-        "  HANG  secret.ps1 $($Arguments -join ' ') did not exit in 60 s; stdout: [$so] stderr: [$se]"
-        return @{ Code = -999; Out = ''; Err = 'timed out' }
-    }
-    @{ Code = $p.ExitCode; Out = $o.Result; Err = $e.Result }
+    Complete-Child $p $o $e "secret.ps1 $($Arguments -join ' ')"
 }
 
 function Invoke-Pwsh {
-    # A child pwsh running Command, killed after 60 s so a hang fails one
-    # Check instead of cancelling the job. Returns its trimmed stdout.
+    # A child pwsh running Command; returns its trimmed stdout, or 'HANG'.
     param([string]$Command, [hashtable]$Environment = @{})
-    $psi = [Diagnostics.ProcessStartInfo]::new((Get-Process -Id $PID).Path)
-    foreach ($a in @('-NoProfile', '-Command', $Command)) { $psi.ArgumentList.Add($a) }
-    $psi.UseShellExecute = $false
-    $psi.RedirectStandardInput = $true
-    $psi.RedirectStandardOutput = $true
-    $psi.RedirectStandardError = $true
-    $psi.Environment['JB_SECRETS_DIR'] = $store
-    $psi.Environment['JB_SECRETS_CONFIG'] = $cfg
-    foreach ($k in $Environment.Keys) { $psi.Environment[$k] = $Environment[$k] }
-    $p = [Diagnostics.Process]::Start($psi)
-    $o = $p.StandardOutput.ReadToEndAsync(); $null = $p.StandardError.ReadToEndAsync()
+    $p = Start-Child @('-NoProfile', '-Command', $Command) $Environment
+    $o = $p.StandardOutput.ReadToEndAsync(); $e = $p.StandardError.ReadToEndAsync()
     $p.StandardInput.Close()
-    if (-not $p.WaitForExit(60000)) {
-        $p.Kill($true)
-        "  HANG  pwsh -Command '$Command' did not exit in 60 s"
-        return 'HANG'
-    }
-    $o.Result.Trim()
+    $r = Complete-Child $p $o $e "pwsh -Command '$Command'"
+    if ($r.Code -eq -999) { 'HANG' } else { $r.Out.Trim() }
 }
-
 "secret.ps1: age"
 $pw0 = (Get-Process -Id $PID).Path
 $r = Invoke-Secret @('set', 'GH_TOKEN') -InputText "s3cret-value`r`n"
@@ -239,6 +265,10 @@ $sw.Restart()
 $gb = Invoke-Pwsh ". '$Script'; Get-JbDefaultBackend"
 "  time  Get-JbDefaultBackend: $($sw.ElapsedMilliseconds) ms (-> $gb)"
 Check 'the real default-backend probe finishes, and names a backend' ($gb -in 'dpapi', 'gpg')
+# Does a daemon outlive the probe? Who is it, and whose child?
+foreach ($pr in @(Get-CimInstance Win32_Process -Filter "Name like 'gpg%' or Name like 'keyboxd%' or Name like 'dirmngr%'")) {
+    "  diag  daemon $($pr.Name) pid $($pr.ProcessId) parent $($pr.ParentProcessId)"
+}
 # Default path with the gpg probe stubbed: no dependence on the host's gpg.
 $gb = Invoke-Pwsh ". '$Script'; function Test-JbGpgKey { `$false }; Get-JbDefaultBackend"
 Check 'with no gpg key and no default_backend, the default is dpapi' ($gb -eq 'dpapi')
@@ -247,8 +277,36 @@ $slow = Join-Path $root 'slow-gpg.cmd'
 Set-Content -LiteralPath $slow -Value "@powershell -NoProfile -Command Start-Sleep 60"
 $sw.Restart()
 $gb = Invoke-Pwsh ". '$Script'; `$script:JbProbeTimeoutSec = 2; Test-JbGpgKey" @{ JB_GPG = $slow }
-Check 'a gpg that never exits times out to no key' ($gb -eq 'False' -and $sw.ElapsedMilliseconds -lt 30000)
-"  time  hung-gpg probe: $($sw.ElapsedMilliseconds) ms"
+$hungMs = $sw.ElapsedMilliseconds
+Check 'a gpg that never exits times out to no key' ($gb -eq 'False' -and $hungMs -lt 30000)
+"  time  hung-gpg probe: $hungMs ms"
+# A gpg that exits but leaves a sleeper holding our pipe must not hang the
+# reader: Invoke-Pwsh returns once the child is gone.
+$holder = Join-Path $root 'holder-gpg.cmd'
+Set-Content -LiteralPath $holder -Value "@powershell -NoProfile -Command Start-Process powershell -ArgumentList '-NoProfile','-Command','Start-Sleep 45' -WindowStyle Hidden"
+$sw.Restart()
+$gb = Invoke-Pwsh ". '$Script'; Test-JbGpgKey" @{ JB_GPG = $holder }
+Check 'a daemon holding the tool pipes does not hang the probe' ($gb -eq 'False' -and $sw.ElapsedMilliseconds -lt 25000)
+"  time  pipe-holder probe: $($sw.ElapsedMilliseconds) ms"
+# The same hazard one level up: a child that exits but leaves a sleeper that
+# inherited its stdout (CreateProcess with inherited handles, as gpg-agent
+# does). EOF never comes; the harness must name the stage and return. The
+# HANG lines this prints are the expected result.
+$sw.Restart()
+$ChildPipeSec = 3
+$holdCmd = @'
+$q = [Diagnostics.ProcessStartInfo]::new((Get-Process -Id $PID).Path)
+foreach ($x in '-NoProfile', '-Command', 'Start-Sleep 45') { $q.ArgumentList.Add($x) }
+$q.UseShellExecute = $false
+$null = [Diagnostics.Process]::Start($q)
+'done'
+'@
+$gb = Invoke-Pwsh $holdCmd
+$ChildPipeSec = 10
+Check 'a sleeper holding the child stdout is named a HANG, not waited on' ($gb -eq 'HANG' -and $sw.ElapsedMilliseconds -lt 25000)
+"  time  pipe-holder harness: $($sw.ElapsedMilliseconds) ms (expected ~3000)"
+
+
 Check 'set --backend dpapi stores a .dpapi file' ($r.Code -eq 0 -and (Test-Path -LiteralPath (Join-Path $store 'D1.dpapi')))
 Check 'the blob holds no plaintext' (-not ([Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes((Join-Path $store 'D1.dpapi'))) -match 'dp-value'))
 $r = Invoke-Secret @('get', 'D1', '--show')
@@ -305,11 +363,15 @@ if ($gpg) {
         Check 'with a gpg secret key and no default_backend, set picks gpg' ($r.Err -match 'stored T2 \(gpg\)')
     } else { '  skip  gpg migrate/rekey: no gpg key could be generated here' }
     & (Join-Path (Split-Path -Parent $gpg.Source) 'gpgconf.exe') --kill gpg-agent 2>$null
-    Remove-Item Env:GNUPGHOME
+    $env:GNUPGHOME = $gh0
 } else {
     "  skip  gpg cases: gpg not found"
 }
 
+if ($gpg) {
+    $gc = Join-Path (Split-Path -Parent $gpg.Source) 'gpgconf.exe'
+    if (Test-Path -LiteralPath $gc) { & $gc --kill all 2>$null }
+}
 Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
 "$pass passed, $fail failed"
 exit $fail
