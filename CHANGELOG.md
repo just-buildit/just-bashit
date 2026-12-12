@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **`jbx setup-system` sshd step: a refused login-shell write no longer aborts
+    it.** `HKLM:\SOFTWARE\OpenSSH` DefaultShell is written only when it is not
+    already the right pwsh, and a registry refusal ("Requested registry access
+    is not allowed", seen from an elevated shell) is a warning, so the
+    firewall rule and the service still run.
+
 ## [0.17.1] - 2026-12-12
 
 ### Fixed
