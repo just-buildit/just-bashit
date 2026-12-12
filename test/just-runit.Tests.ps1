@@ -210,6 +210,15 @@ foreach ($bad in 'https://h/a/..\..\evil.ps1', 'https://h/x.ps1?v=1', 'https://h
 Check 'a URL whose last part is not a plain name is refused (traversal, query, fragment)' ($threw -eq '111')
 $ok = Resolve-JbSpec -Spec 'https://h/dir/tool.ps1'
 Check 'a plain URL still resolves to its base and name' ($ok.Name -eq 'tool.ps1' -and $ok.Base -eq 'https://h/dir')
+# Pipeline input reaches the script's stdin, through the same function text
+# get-jb.ps1 writes into a profile.
+"pipeline input"
+Write-TestScript 'stdin-echo.ps1' '[Console]::Out.WriteLine("got: " + [Console]::In.ReadToEnd().Trim())'
+function jbxp { if ($MyInvocation.ExpectingInput) { $input | & $Runner @args } else { & $Runner @args } }
+$got = @("alpha" | jbxp stdin-echo) -join ''
+Check 'a piped string reaches the script on stdin' ($got -match 'got: alpha')
+$got = @(@('a', 'b') | jbxp stdin-echo) -join ' '
+Check 'several piped lines all arrive' ($got -match 'got: a\s+b')
 Remove-Item -Recurse -Force $root
 Remove-Item Env:JB_JBS_BASE, Env:JB_CACHE_DIR
 "`n$pass passed, $fail failed"

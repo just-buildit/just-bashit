@@ -744,7 +744,7 @@ error, not a skipped line, so a typo cannot leave a recipient out.
 ```powershell
 jbx secret set GH_TOKEN                         # no-echo prompt
 "$token" | jbx secret set GH_TOKEN              # or from the pipeline
-jbx secret run GH_TOKEN=GITHUB_TOKEN -- gh auth status
+jbx secret run GH_TOKEN=GITHUB_TOKEN -Exec gh auth status
 jbx secret get GH_TOKEN --clip                  # to the clipboard
 jbx secret list
 ```
@@ -783,6 +783,8 @@ read (identity) them; the error carries the `icacls` line that fixes it.
 - Values are text (UTF-8).
 - `get` needs `--show` or `--clip`: under `jbx` the script cannot tell a
     terminal from a pipe, so it never guesses.
+- `run` takes `-Exec` where bash takes `--`, because PowerShell drops a bare
+    `--` before `jbx` sees it (a quoted `'--'` works too).
 - `run` starts CMD as a child and exits with its status; PowerShell has no
     `exec`. It refuses `PATH`, `PATHEXT`, `COMSPEC`, `PSModulePath` and a few
     more as a VAR, and a `.cmd` or `.bat` CMD whose argument holds a cmd

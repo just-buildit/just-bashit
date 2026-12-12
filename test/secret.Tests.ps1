@@ -57,8 +57,8 @@ $ident = Join-Path $root 'age.key'
 $pub = @((Get-Content $ident) | Where-Object { $_ -match '^# public key: (.+)$' } |
     ForEach-Object { $Matches[1] })[0]
 
-function Set-Cfg([string[]]$Lines) { Set-Content -LiteralPath $cfg -Value $Lines }
-Set-Cfg @("age $pub", "identity $ident", 'default_backend age')
+function Write-Cfg([string[]]$Lines) { Set-Content -LiteralPath $cfg -Value $Lines }
+Write-Cfg @("age $pub", "identity $ident", 'default_backend age')
 
 function Invoke-Secret {
     param([string[]]$Arguments, [string]$InputText, [hashtable]$Environment = @{})
@@ -121,6 +121,8 @@ $r = Invoke-Secret @('run', 'GH_TOKEN=MYVAR', '--', $pw, '-NoProfile', '-Command
 Check 'run hands the value to CMD as VAR' ($r.Code -eq 0 -and $r.Out -eq 's3cret-value')
 $r = Invoke-Secret @('run', 'GH_TOKEN', '--', $pw, '-NoProfile', '-Command', '[Console]::Out.Write($env:GH_TOKEN)')
 Check 'VAR defaults to NAME' ($r.Out -eq 's3cret-value')
+$r = Invoke-Secret @('run', 'GH_TOKEN=Z', '-Exec', $pw, '-NoProfile', '-Command', '[Console]::Out.Write($env:Z)')
+Check '-Exec separates the secrets from CMD, as -- does (PowerShell eats a bare --)' ($r.Out -eq 's3cret-value')
 $r = Invoke-Secret @('run', 'GH_TOKEN=X', '--', $pw, '-NoProfile', '-Command', 'exit 7')
 Check "run exits with CMD's status" ($r.Code -eq 7)
 $r = Invoke-Secret @('run', 'GH_TOKEN=path', '--', $pw, '-NoProfile', '-Command', 'exit 0')
@@ -137,22 +139,22 @@ $r = Invoke-Secret @('run', 'GH_TOKEN', '--', $bat, 'a&b')
 Check 'a .cmd with a cmd metacharacter in an argument is refused' ($r.Code -eq 1 -and $r.Err -match 'metacharacter')
 
 "secret.ps1: config"
-Set-Cfg @("age $pub", "identity $ident", 'bogus 1')
+Write-Cfg @("age $pub", "identity $ident", 'bogus 1')
 $r = Invoke-Secret @('set', 'Y') -InputText 'v'
 Check 'an unknown config key is an error, not a skipped line' ($r.Code -eq 1 -and $r.Err -match "unknown key 'bogus'")
-Set-Cfg @('age notarecipient', "identity $ident")
+Write-Cfg @('age notarecipient', "identity $ident")
 $r = Invoke-Secret @('set', 'Y', '--backend', 'age') -InputText 'v'
 Check 'a bare word that is not an age1 recipient is refused' ($r.Code -eq 1 -and $r.Err -match 'neither a recipient')
-Set-Cfg @('age relative\key.pub', "identity $ident")
+Write-Cfg @('age relative\key.pub', "identity $ident")
 $r = Invoke-Secret @('set', 'Y', '--backend', 'age') -InputText 'v'
 Check 'a relative path is never looked up' ($r.Code -eq 1 -and $r.Err -match 'neither a recipient')
-Set-Cfg @('gpg 1234ABCD')
+Write-Cfg @('gpg 1234ABCD')
 $r = Invoke-Secret @('set', 'Y', '--backend', 'gpg') -InputText 'v'
 Check 'a short gpg key id is refused' ($r.Code -eq 1 -and $r.Err -match 'not a full fingerprint')
-Set-Cfg @("age $pub")
+Write-Cfg @("age $pub")
 $r = Invoke-Secret @('get', 'GH_TOKEN', '--show')
 Check 'no identity is one error line naming what to add' ($r.Code -eq 1 -and $r.Err -match 'no age identity')
-Set-Cfg @("age $pub", "identity $ident", 'default_backend age')
+Write-Cfg @("age $pub", "identity $ident", 'default_backend age')
 
 # The config's ACL: someone else who can write it chooses the recipients.
 & icacls $cfg /grant '*S-1-1-0:(W)' *> $null
@@ -194,7 +196,7 @@ Check 'list shows the dpapi backend' ($r.Out -match '(?m)^D1 dpapi\s*$')
 $r = Invoke-Secret @('get', 'D1', '--show')
 Check 'a blob DPAPI cannot open is one line naming why' ($r.Code -eq 1 -and $r.Err -match 'another account or machine')
 $null = Invoke-Secret @('set', 'D1', '--backend', 'dpapi') -InputText 'dp-value'
-Set-Cfg @("age $pub", "identity $ident", 'default_backend age')
+Write-Cfg @("age $pub", "identity $ident", 'default_backend age')
 $r = Invoke-Secret @('migrate', 'D1', '--to', 'age')
 Check 'migrate dpapi -> age' ($r.Code -eq 0 -and (Test-Path (Join-Path $store 'D1.age')) -and -not (Test-Path (Join-Path $store 'D1.dpapi')))
 $r = Invoke-Secret @('get', 'D1', '--show')
@@ -209,7 +211,7 @@ $r = Invoke-Secret @('set', 'D1', '--backend', 'rot13') -InputText 'x'
 Check 'an unknown backend names the three' ($r.Code -eq 1 -and $r.Err -match 'dpapi, gpg or age')
 $r = Invoke-Secret @('rm', 'D1')
 Check 'rm removes a dpapi secret' ($r.Code -eq 0 -and -not (Test-Path (Join-Path $store 'D1.dpapi')))
-Set-Cfg @("age $pub", "identity $ident", 'default_backend age')
+Write-Cfg @("age $pub", "identity $ident", 'default_backend age')
 
 if ($gpg) {
     "secret.ps1: gpg, migrate, rekey"
@@ -222,7 +224,7 @@ if ($gpg) {
     $genv = @{ GNUPGHOME = $ghHome }
     $haveKey = [bool](& $gpg.Source --batch --list-secret-keys --with-colons 2>$null | Where-Object { $_ -match '^sec' })
     if ($haveKey) {
-        Set-Cfg @("age $pub", "identity $ident")
+        Write-Cfg @("age $pub", "identity $ident")
         $null = Invoke-Secret @('set', 'T1', '--backend', 'age') -InputText 'tok-1' -Environment $genv
         $r = Invoke-Secret @('migrate', 'T1', '--to', 'gpg') -Environment $genv
         Check 'migrate age -> gpg' ($r.Code -eq 0 -and (Test-Path (Join-Path $store 'T1.gpg')) -and -not (Test-Path (Join-Path $store 'T1.age')))

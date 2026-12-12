@@ -337,12 +337,17 @@ function Invoke-JbRunit {
         [Environment]::SetEnvironmentVariable($k, $set[$k])
     }
     $eap = $ErrorActionPreference
+    # Collected here, in the function's own scope, so it is read once.
+    $piped = if ($MyInvocation.ExpectingInput) { @($input) } else { $null }
     try {
         # Windows PowerShell 5.1 turns anything a native program writes to
         # stderr into a terminating NativeCommandError when the preference
         # is Stop -- so a script that merely warned would kill the run.
         $ErrorActionPreference = "Continue"
-        & $pwsh -NoProfile -ExecutionPolicy Bypass -File $scriptPath @argv
+        # Pipeline input (`"v" | jbx secret set NAME`) goes to the script's
+        # stdin; with none, the script keeps the console's.
+        if ($piped) { $piped | & $pwsh -NoProfile -ExecutionPolicy Bypass -File $scriptPath @argv }
+        else { & $pwsh -NoProfile -ExecutionPolicy Bypass -File $scriptPath @argv }
         $rc = $LASTEXITCODE
     } finally {
         $ErrorActionPreference = $eap
@@ -374,7 +379,8 @@ function Invoke-JbRunit {
 if ($MyInvocation.InvocationName -eq '.') { return }
 
 try {
-    Invoke-JbRunit -Arguments @($args)
+    if ($MyInvocation.ExpectingInput) { $input | Invoke-JbRunit -Arguments @($args) }
+    else { Invoke-JbRunit -Arguments @($args) }
 } catch {
     # One error, status 1. Re-thrown (not printed here) so a caller can
     # catch it and the message reaches the error stream a user redirects.

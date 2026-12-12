@@ -116,8 +116,12 @@ $block = Get-JbProfileBlock -Runner "C:\it's here\just-runit.ps1"
 $parseErrors = $null
 [void][Management.Automation.Language.Parser]::ParseInput(($block -join "`n"), [ref]$null, [ref]$parseErrors)
 Check 'the block parses, with a quote in the runner path' ($parseErrors.Count -eq 0)
-Check 'the block defines jbx and just-runit as one-line calls to the runner' (
-    @($block | Where-Object { $_ -match "^function global:(jbx|just-runit) \{ & 'C:\\it''s here\\just-runit\.ps1' @args \}$" }).Count -eq 2)
+$runnerQ = "'C:\it''s here\just-runit.ps1'"
+$want = foreach ($n in 'jbx', 'just-runit') {
+    'function global:' + $n + ' { if ($MyInvocation.ExpectingInput) { $input | & ' + $runnerQ + ' @args } else { & ' + $runnerQ + ' @args } }'
+}
+Check 'the block defines jbx and just-runit as one-line calls to the runner, forwarding pipeline input' (
+    @($block | Where-Object { $_ -in $want }).Count -eq 2)
 
 # --- the whole install, through iex ------------------------------------------
 "install"

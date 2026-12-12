@@ -4,6 +4,12 @@
 
 ### Added
 
+- **Native Windows: `jbx secret`.** `secret.ps1` is the PowerShell twin of
+    `just-runit secret` (set, get, run, list, rm, migrate, rekey; gpg and age;
+    the same recipients config), with ACL checks in place of file modes and a
+    new **`dpapi` backend**: the secret is encrypted to your Windows account,
+    so there is no key file on disk, and it is the default when there is no
+    gpg key. `get` needs `--show` or `--clip` under jbx.
 - **Native Windows: winget is installed when it is missing.**
     `get-jb.ps1`, `install-deps.ps1` and `setup-system`'s `tools` step
     add App Installer (register the user's copy, else download
