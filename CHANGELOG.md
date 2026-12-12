@@ -4,6 +4,13 @@
 
 ### Added
 
+- **`just-runit secret`: a `creds` backend, so no key file is needed on Linux.**
+    `--backend creds` stores the value with `systemd-creds encrypt --user`
+    (systemd 256+, running as init): bound to your user and the machine's TPM2
+    where there is one, and to the secret's name. It is the default when there
+    is no `default_backend` and no gpg secret key, ahead of age. For age
+    without a raw key, `age-plugin-tpm` identities and `age1tpm1...`
+    recipients already work (documented, tested).
 - **Native Windows: winget is installed when it is missing.**
     `get-jb.ps1`, `install-deps.ps1` and `setup-system`'s `tools` step
     add App Installer (register the user's copy, else download

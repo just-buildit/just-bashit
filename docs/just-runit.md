@@ -659,7 +659,7 @@ just-runit cache -h              # show cache subcommand help
     `secret` is bash, and native Windows `jbx` (PowerShell) has no `secret`
     subcommand. On Windows, use it from a WSL distro.
 
-Stores a secret encrypted with **gpg or age** and hands it to one command, so
+Stores a secret encrypted with **gpg, age or systemd-creds** and hands it to one command, so
 a token no longer sits in a plaintext file or a shell profile that exports it
 to every process.
 
@@ -670,18 +670,18 @@ just-runit secret get GH_TOKEN | wl-copy
 just-runit secret list
 ```
 
-| command                              | does                                                                                                                                |
-| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `set NAME [--backend gpg\|age]`      | encrypts stdin, or what you type at a no-echo prompt on a terminal; never an argument; an empty value is refused and stores nothing |
-| `get NAME [--show]`                  | writes the value to stdout; refuses a terminal unless `--show`                                                                      |
-| `run NAME[=VAR]... -- CMD [ARGS...]` | execs CMD with each secret in its environment, as VAR (default NAME)                                                                |
-| `list`                               | names and backends, never values                                                                                                    |
-| `rm NAME...`                         | deletes                                                                                                                             |
-| `migrate NAME --to gpg\|age`         | re-encrypts with the other backend                                                                                                  |
-| `rekey [NAME...]`                    | re-encrypts to the recipients the config names now (default: every secret)                                                          |
+| command                                | does                                                                                                                                |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `set NAME [--backend gpg\|age\|creds]` | encrypts stdin, or what you type at a no-echo prompt on a terminal; never an argument; an empty value is refused and stores nothing |
+| `get NAME [--show]`                    | writes the value to stdout; refuses a terminal unless `--show`                                                                      |
+| `run NAME[=VAR]... -- CMD [ARGS...]`   | execs CMD with each secret in its environment, as VAR (default NAME)                                                                |
+| `list`                                 | names and backends, never values                                                                                                    |
+| `rm NAME...`                           | deletes                                                                                                                             |
+| `migrate NAME --to gpg\|age\|creds`    | re-encrypts with another backend                                                                                                    |
+| `rekey [NAME...]`                      | re-encrypts to the recipients the config names now (default: every secret)                                                          |
 
 **The store** is `${XDG_DATA_HOME:-~/.local/share}/jb/secrets/`, directory
-mode 700, one `NAME.gpg` or `NAME.age` per secret at mode 600. The extension
+mode 700, one `NAME.gpg`, `NAME.age` or `NAME.creds` per secret at mode 600. The extension
 *is* the backend: every command but `set` reads it off the file, so a store
 holding both kinds works whatever the default is. `set` on a secret already
 stored keeps its backend unless `--backend` says otherwise.
@@ -714,7 +714,31 @@ file (a stow-style dotfile) is judged by the file it points to. `secret` is
 for Linux, macOS and WSL.
 
 With no `gpg` line, gpg encrypts to your own key. With no `default_backend`,
-`set` uses gpg when you have a gpg secret key, else age. An unknown key is an
+`set` uses gpg when you have a gpg secret key, else `creds` where
+systemd-creds can (below), else age.
+
+**No key on disk.** An age identity or a gpg secret key is a file someone can
+copy. Two ways to have none:
+
+- **`creds`** (`--backend creds`, stored as `NAME.creds`) runs
+    `systemd-creds encrypt --user`: the value is encrypted to a key systemd
+    derives for your user, bound to the machine's **TPM2** where there is one,
+    and nothing on disk is a key. It needs systemd **256 or newer** (the
+    release that added `--user`) running as init, so not a container, not macOS,
+    and not WSL without systemd; otherwise it is refused by name and is never
+    the default. The credential is also bound to the secret's NAME, so a file
+    renamed on disk no longer decrypts. Like `dpapi` on Windows, it is bound to
+    this machine: `migrate NAME --to age` for a portable copy.
+- **`age-plugin-tpm`** needs no backend. Generate an identity with the plugin
+    (`age-plugin-tpm --generate`), write its recipient (`age1tpm1...`) as an
+    `age` line and the identity file as an `identity` line. The file holds a
+    TPM-sealed handle, not a key, so a copy is useless off the device, and age
+    finds the plugin on `PATH` by itself.
+
+````text
+age age1tpm1qexample...           # the plugin's recipient
+identity ~/.config/jb/tpm.identity # AGE-PLUGIN-TPM-1..., a sealed handle
+``` An unknown key is an
 error, not a skipped line, so a typo cannot leave a recipient out.
 
 **What it guarantees:**
@@ -743,8 +767,11 @@ Prints `just-runit vX.Y.Z` and exits.
 
 ### `just-runit help`
 
-```
+````
+
 just-runit help
 just-runit -h
-just-runit            # bare invocation also prints help
+just-runit # bare invocation also prints help
+
+```
 ```
