@@ -337,6 +337,7 @@ function Invoke-JbRunit {
         [Environment]::SetEnvironmentVariable($k, $set[$k])
     }
     $eap = $ErrorActionPreference
+    $enc = $OutputEncoding
     # Collected here, in the function's own scope, so it is read once.
     $piped = if ($MyInvocation.ExpectingInput) { @($input) } else { $null }
     try {
@@ -346,11 +347,18 @@ function Invoke-JbRunit {
         $ErrorActionPreference = "Continue"
         # Pipeline input (`"v" | jbx secret set NAME`) goes to the script's
         # stdin; with none, the script keeps the console's.
-        if ($piped) { $piped | & $pwsh -NoProfile -ExecutionPolicy Bypass -File $scriptPath @argv }
+        # UTF-8, without a byte-order mark, for the pipe: $OutputEncoding is
+        # US-ASCII in Windows PowerShell 5.1, which turns every non-ASCII
+        # character of a piped value into `?` without a word.
+        if ($piped) {
+            $OutputEncoding = [Text.UTF8Encoding]::new($false)
+            $piped | & $pwsh -NoProfile -ExecutionPolicy Bypass -File $scriptPath @argv
+        }
         else { & $pwsh -NoProfile -ExecutionPolicy Bypass -File $scriptPath @argv }
         $rc = $LASTEXITCODE
     } finally {
         $ErrorActionPreference = $eap
+        $OutputEncoding = $enc
         # A variable that was absent is REMOVED, not set to $null: pwsh 7
         # keeps a variable set that way, empty, and the next call would see
         # it.

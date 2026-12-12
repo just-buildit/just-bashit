@@ -782,7 +782,9 @@ read (identity) them; the error carries the `icacls` line that fixes it.
 
 - Values are text (UTF-8).
 - `get` needs `--show` or `--clip`: under `jbx` the script cannot tell a
-    terminal from a pipe, so it never guesses.
+    terminal from a pipe, so it never guesses. `--clip` puts the value on the
+    Windows clipboard, and so in clipboard history (Win+V) and, where it is
+    on, the synced clipboard: use `run` where you can.
 - `run` takes `-Exec` where bash takes `--`, because PowerShell drops a bare
     `--` before `jbx` sees it (a quoted `'--'` works too).
 - `run` starts CMD as a child and exits with its status; PowerShell has no

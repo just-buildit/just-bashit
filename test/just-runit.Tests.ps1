@@ -213,10 +213,17 @@ Check 'a plain URL still resolves to its base and name' ($ok.Name -eq 'tool.ps1'
 # Pipeline input reaches the script's stdin, through the same function text
 # get-jb.ps1 writes into a profile.
 "pipeline input"
+$script:enc0 = $OutputEncoding.WebName
 Write-TestScript 'stdin-echo.ps1' '[Console]::Out.WriteLine("got: " + [Console]::In.ReadToEnd().Trim())'
 function jbxp { if ($MyInvocation.ExpectingInput) { $input | & $Runner @args } else { & $Runner @args } }
 $got = @("alpha" | jbxp stdin-echo) -join ''
 Check 'a piped string reaches the script on stdin' ($got -match 'got: alpha')
+# Windows PowerShell 5.1 pipes through $OutputEncoding, US-ASCII there: a
+# non-ASCII value used to arrive as `?`, silently.
+Write-TestScript 'stdin-hex.ps1' '$b = [Console]::OpenStandardInput(); $m = [IO.MemoryStream]::new(); $b.CopyTo($m); [Console]::Out.WriteLine("hex: " + [BitConverter]::ToString($m.ToArray()))'
+$got = @(('caf' + [char]0xE9) | jbxp stdin-hex) -join ' '
+Check 'a non-ASCII piped value arrives as UTF-8 with no BOM and no ?' ($got -match 'hex: 63-61-66-C3-A9(-0D)?-0A\s*$')
+Check 'and the session keeps its own $OutputEncoding afterwards' ($OutputEncoding.WebName -eq $script:enc0)
 $got = @(@('a', 'b') | jbxp stdin-echo) -join ' '
 Check 'several piped lines all arrive' ($got -match 'got: a\s+b')
 Remove-Item -Recurse -Force $root
