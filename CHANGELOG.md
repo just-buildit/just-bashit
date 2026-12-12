@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **`jbx setup-system` no longer warns that `run.ps1` "could not be fetched".**
+    The sibling scan read the `Join-Path $PSScriptRoot 'run.ps1'` inside the
+    single-quoted here-string that setup-system writes as `launch.ps1`, and
+    tried to download a file that exists only in a temp directory. Literal
+    here-strings are now skipped.
+
 ## [0.17.0] - 2026-12-12
 
 ### Added

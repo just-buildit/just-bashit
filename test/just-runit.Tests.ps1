@@ -64,6 +64,13 @@ Check 'siblings: every Join-Path $PSScriptRoot X.ps1 is named' (($sib -join ',')
 Check 'siblings: a path is never a sibling (cannot write outside the cache)' ($sib -notcontains '..\evil.ps1')
 Check 'siblings: one written by a here-string (backtick) is not this script''s' ($sib -notcontains 'written.ps1')
 
+$lit = "`$a = Join-Path `$PSScriptRoot 'real.ps1'`n`$b = @'`n`$run = Join-Path `$PSScriptRoot 'run.ps1'`n'@`n`$c = Join-Path `$PSScriptRoot 'after.ps1'`n"
+$sib2 = @(Get-JbSiblingName -Text $lit)
+Check 'siblings: a single-quoted here-string is literal, so the script it writes is not a sibling' (($sib2 -join ',') -eq 'real.ps1,after.ps1')
+$ss = @(Get-JbSiblingName -Text (Get-Content -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'src/just_bashit/setup-system.ps1') -Raw))
+Check 'siblings: setup-system.ps1 names only files that exist beside it (not its generated run.ps1)' (
+    @($ss | Where-Object { -not (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) "src/just_bashit/$_")) }).Count -eq 0)
+
 $r = Resolve-JbSpec -Spec 'setup-system'
 Check 'spec: a bare name is NAME.ps1 in the namespace' ($r.Name -eq 'setup-system.ps1' -and $r.Base -eq $ns)
 $r = Resolve-JbSpec -Spec 'just-bashit:install-deps'
