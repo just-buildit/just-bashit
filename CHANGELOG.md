@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.17.1] - 2026-12-12
+
 ### Fixed
 
 - **`jbx setup-system` can no longer stall on a GitHub probe, and the sshd
