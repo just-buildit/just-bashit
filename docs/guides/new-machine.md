@@ -47,9 +47,11 @@ ______________________________________________________________________
 
 === "Windows (native)"
 
-    Windows PowerShell 5.1 or PowerShell 7, and `winget` (it ships with
-    current Windows 10 and 11). Everything else it either installs or skips
-    with a note; when the machine has only 5.1, `get-jb.ps1` installs
+    Windows PowerShell 5.1 or PowerShell 7. Everything else it either installs
+    or skips with a note, `winget` included: it comes in App Installer, which
+    `get-jb.ps1` and `setup-system` add when it is missing (a Store-less
+    Windows Server or LTSC needs it by hand, see
+    [winget](../install-deps.md#winget-is-installed-when-missing)); when the machine has only 5.1, `get-jb.ps1` installs
     PowerShell 7 first, because the setup script is a PowerShell 7 one.
 
     It will:
