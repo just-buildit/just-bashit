@@ -741,10 +741,12 @@ copy. Two ways to have none:
     TPM-sealed handle, not a key, so a copy is useless off the device, and age
     finds the plugin on `PATH` by itself.
 
-````text
+```text
 age age1tpm1qexample...           # the plugin's recipient
 identity ~/.config/jb/tpm.identity # AGE-PLUGIN-TPM-1..., a sealed handle
-``` An unknown key is an
+```
+
+An unknown key is an
 error, not a skipped line, so a typo cannot leave a recipient out.
 
 **What it guarantees:**
@@ -836,3 +838,4 @@ just-runit # bare invocation also prints help
 
 ```
 ```
+````
