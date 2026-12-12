@@ -76,7 +76,16 @@ function Invoke-Secret {
     if ($null -ne $InputBytes) { $p.StandardInput.BaseStream.Write($InputBytes, 0, $InputBytes.Length); $p.StandardInput.BaseStream.Flush() }
     elseif ($null -ne $InputText) { $p.StandardInput.Write($InputText) }
     $p.StandardInput.Close()
-    $p.WaitForExit()
+    # A hang becomes a named failure: kill the child after 60 s and show
+    # whatever it printed; the code is one no real run produces.
+    if (-not $p.WaitForExit(60000)) {
+        $p.Kill($true)
+        $null = $o.Wait(2000); $null = $e.Wait(2000)
+        $so = if ($o.IsCompleted) { $o.Result } else { '' }
+        $se = if ($e.IsCompleted) { $e.Result } else { '' }
+        "  HANG  secret.ps1 $($Arguments -join ' ') did not exit in 60 s; stdout: [$so] stderr: [$se]"
+        return @{ Code = -999; Out = ''; Err = 'timed out' }
+    }
     @{ Code = $p.ExitCode; Out = $o.Result; Err = $e.Result }
 }
 
@@ -193,9 +202,17 @@ Check 'an unknown command is an error' ($r.Code -eq 1 -and $r.Err -match 'unknow
 
 "secret.ps1: dpapi (no key file, no config)"
 Set-Content -LiteralPath $cfg -Value '# nothing here'
-$r = Invoke-Secret @('set', 'D1') -InputText 'dp-value'
-Check 'with no gpg key and no default_backend, set picks dpapi' ($r.Code -eq 0 -and $r.Err -match 'stored D1 \((dpapi|gpg)\)')
+# Diagnostics: is DPAPI or default-backend resolution (gpg.exe) the slow one?
+$env:JB_SECRETS_CONFIG = $cfg; $env:JB_SECRETS_DIR = $store
+$sw = [Diagnostics.Stopwatch]::StartNew()
 $r = Invoke-Secret @('set', 'D1', '--backend', 'dpapi') -InputText 'dp-value'
+"  time  set --backend dpapi: $($sw.ElapsedMilliseconds) ms"
+$sw.Restart()
+$gb = & (Get-Process -Id $PID).Path -NoProfile -Command ". '$Script'; Get-JbDefaultBackend"
+"  time  Get-JbDefaultBackend: $($sw.ElapsedMilliseconds) ms (-> $gb)"
+# Default path with the gpg probe stubbed: no dependence on the host's gpg.
+$gb = & (Get-Process -Id $PID).Path -NoProfile -Command ". '$Script'; function Test-JbGpgKey { `$false }; Get-JbDefaultBackend"
+Check 'with no gpg key and no default_backend, the default is dpapi' ($gb -eq 'dpapi')
 Check 'set --backend dpapi stores a .dpapi file' ($r.Code -eq 0 -and (Test-Path -LiteralPath (Join-Path $store 'D1.dpapi')))
 Check 'the blob holds no plaintext' (-not ([Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes((Join-Path $store 'D1.dpapi'))) -match 'dp-value'))
 $r = Invoke-Secret @('get', 'D1', '--show')

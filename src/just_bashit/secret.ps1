@@ -284,8 +284,13 @@ function Invoke-JbTool {
     try { $p.StandardInput.Close() }
     catch [IO.IOException] { Write-Verbose "stdin closed early: $($_.Exception.Message)" }
     $p.WaitForExit()
-    $copy.Wait()
-    @{ Code = $p.ExitCode; Out = $out.ToArray(); Err = $err.Result }
+    # Bounded: a daemon the tool auto-starts (gpg-agent) inherits our
+    # redirected pipes and holds them open after the tool itself exits, so an
+    # unbounded wait would hang forever on a pipe nobody will close.
+    $null = $copy.Wait(5000)
+    $null = $err.Wait(5000)
+    $errText = if ($err.IsCompleted) { $err.Result } else { '' }
+    @{ Code = $p.ExitCode; Out = $out.ToArray(); Err = $errText }
 }
 
 # --- backends: the only code that differs between gpg and age -----------------
