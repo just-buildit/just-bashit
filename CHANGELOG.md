@@ -4,6 +4,13 @@
 
 ### Fixed
 
+- **`jbx setup-system` can no longer stall on a GitHub probe, and the sshd
+    step survives "Class not registered".** The GitHub key check now runs
+    with stdin closed and a 30 s deadline (it hung in VS Code's terminal).
+    Where `Get-WindowsCapability` fails under pwsh 7 with "Class not
+    registered", the OpenSSH server capability is queried and installed
+    through Windows PowerShell 5.1 instead.
+
 - **`jbx setup-system` no longer warns that `run.ps1` "could not be fetched".**
     The sibling scan read the `Join-Path $PSScriptRoot 'run.ps1'` inside the
     single-quoted here-string that setup-system writes as `launch.ps1`, and
