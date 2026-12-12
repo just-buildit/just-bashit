@@ -447,6 +447,25 @@ $threw = $false
 try { Install-SshdCapability } catch { $threw = $true }
 Check 'sshd capability: a real servicing error is not retried, it surfaces' ($threw -and $script:ps51Calls.Count -eq 0)
 $InformationPreference = 'Continue'
+# Sync-SshdDefaultShell: idempotent, and a refused write is a warning, not a
+# throw (the step's firewall rule and service come after it). Lifted by AST,
+# run against a key under HKCU so it needs no elevation.
+. ([scriptblock]::Create($sshdAst.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Sync-SshdDefaultShell' }, $true).Extent.Text))
+$tk = "HKCU:\Software\jb-test-defaultshell-$PID"
+$InformationPreference = 'SilentlyContinue'
+try {
+    Sync-SshdDefaultShell -Shell 'C:\x\pwsh.exe' -Key $tk
+    Check 'login shell: a missing key is created and set' ((Get-ItemProperty -LiteralPath $tk).DefaultShell -eq 'C:\x\pwsh.exe')
+    $script:writes = 0
+    $refuse = { param($Key, $Shell) $script:writes++; throw "Requested registry access is not allowed ($Key, $Shell)." }
+    $msg = (Sync-SshdDefaultShell -Shell 'C:\x\pwsh.exe' -Key $tk -Writer $refuse 6>&1 | Out-String)
+    Check 'login shell: already set means no write at all, and it says so' ($script:writes -eq 0 -and $msg -match 'already set')
+    $msg = (Sync-SshdDefaultShell -Shell 'C:\y\pwsh.exe' -Key $tk -Writer $refuse 6>&1 | Out-String)
+    Check 'login shell: a refused write is a warning that names the kept shell, not a throw' (
+        $script:writes -eq 1 -and $msg -match 'warn' -and $msg -match [regex]::Escape('C:\x\pwsh.exe') -and (Get-ItemProperty -LiteralPath $tk).DefaultShell -eq 'C:\x\pwsh.exe')
+} finally {
+    Remove-Item -LiteralPath $tk -Force -ErrorAction SilentlyContinue
+}$InformationPreference = 'Continue'
 Remove-Item -Recurse -Force $root
 "`n$pass passed, $fail failed"
 exit $fail
