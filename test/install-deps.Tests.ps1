@@ -94,6 +94,44 @@ $env:JB_WINGET = ''
 Check 'JB_WINGET set to empty means no winget' (-not (Get-JbWinget))
 Remove-Item Env:JB_WINGET
 
+# Install-JbWinget: the bootstrap. A stub installer stands in for the Store.
+$fakeWinget = Join-Path $root 'fake-winget.exe'
+Set-Content -LiteralPath $fakeWinget -Value 'x'
+$script:ranInstaller = 0
+$env:JB_WINGET = $fakeWinget
+$r = Install-JbWinget -Installer { $script:ranInstaller++ }
+Check 'Install-JbWinget: a machine that has winget is left alone' ($r -eq $fakeWinget -and $script:ranInstaller -eq 0)
+$env:JB_WINGET = ''
+$r = Install-JbWinget -Installer { $script:ranInstaller++; $env:JB_WINGET = $fakeWinget }
+Check 'Install-JbWinget: none, so the installer runs and its winget is returned' ($r -eq $fakeWinget -and $script:ranInstaller -eq 1)
+$env:JB_WINGET = ''
+$r = Install-JbWinget -Installer { throw 'no store here' } 3>$null
+Check 'Install-JbWinget: an installer that throws gives nothing, not an error' (-not $r)
+# LOCALAPPDATA in the sandbox: a real machine's WindowsApps alias must not answer.
+$realLad = $env:LOCALAPPDATA
+$env:LOCALAPPDATA = Join-Path $root 'lad'
+$env:JB_WINGET = ''
+$r = Install-JbWinget -Installer { $script:ranInstaller++ } 3>$null
+Check 'Install-JbWinget: an installer that installs nothing gives nothing' (-not $r)
+$aliasDir = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps'
+New-Item -ItemType Directory -Path $aliasDir -Force | Out-Null
+Set-Content -LiteralPath (Join-Path $aliasDir 'winget.exe') -Value 'x'
+$env:JB_WINGET = ''
+$r = Install-JbWinget -Installer { $script:ranInstaller++ }
+Check 'Install-JbWinget: a fresh registration is found at the WindowsApps alias' ($r -eq (Join-Path $aliasDir 'winget.exe'))
+$env:LOCALAPPDATA = $realLad
+function Install-JbWingetFromStore { $script:ranStore++ }
+$script:ranStore = 0
+$env:JB_WINGET = ''
+$null = Install-JbWinget
+Check 'Install-JbWinget: JB_WINGET set means the real installer is never run' ($script:ranStore -eq 0)
+Remove-Item Function:\Install-JbWingetFromStore
+Remove-Item Env:JB_WINGET
+$gjStore = [regex]::Match($gj, '(?s)function Install-JbWingetFromStore \{.*?\r?\n\}\r?\n').Value
+$pkgStore = [regex]::Match((Get-Content -Raw (Join-Path $Src 'pkg.ps1')), '(?s)function Install-JbWingetFromStore \{.*?\r?\n\}\r?\n').Value
+Check 'Install-JbWingetFromStore in get-jb.ps1 equals pkg.ps1 (one body, two files)' (
+    $gjStore.Length -gt 200 -and ($gjStore -replace '\r','') -eq ($pkgStore -replace '\r',''))
+
 # --- install-deps.ps1 -------------------------------------------------------
 "install-deps.ps1"
 $deps = Join-Path $root 'bootstrap.toml'
