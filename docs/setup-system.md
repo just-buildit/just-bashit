@@ -515,11 +515,11 @@ On **macOS** it installs Microsoft's `osx` tarball at the same pin, linked as
 would produce a `pwsh` that cannot execute there, and Homebrew no longer has a
 `powershell` cask.
 
-On **Windows** it does nothing but say so, and reports `skipped` rather than
-pretending otherwise. `install-deps` has a `winget` section, but this step
-does not use it yet — that is
-[#59](https://github.com/just-buildit/just-bashit/issues/59) — so for now
-install PowerShell there with `winget install Microsoft.PowerShell`.
+On **native Windows** the step is `setup-system.ps1`'s own, and it installs
+the module only: PowerShell 7 is already there, because `get-jb.ps1` (or the
+`deps` baseline, through winget) put it there, and it is the interpreter
+running the script. The bash step is never reached on native Windows: bash
+there is refused up front, naming PowerShell and WSL.
 
 A machine that already has `pwsh` on `PATH` keeps it; only the module install
 runs, and that is skipped too when `Get-Module -ListAvailable` already finds
@@ -863,7 +863,7 @@ When the shell that ran it is now out of date, the run ends by saying why:
 ```
 open a new shell, or run: exec bash -l
     (.bashrc now sources just-bashit)
-    (/c/Program Files/CMake/bin is on the Windows PATH, not this shell's)
+    (/home/you/.local/bin is not on this shell's PATH)
 ```
 
 Run through the [`jbx` shell function](libraries/jbx-shell.md), it applies

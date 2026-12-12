@@ -1,9 +1,9 @@
 # just-bashit
 
-> just-bashit is an evolving set of shfmt-conformant, bats-tested,
-> shellcheck-linted shell libraries, tools, and templates — building blocks for
-> writing your own robust bash tools, plus a script and function templates to
-> start from.
+> just-bashit turns a bare Windows, Linux or macOS machine into a dev box in
+> one command. Native Windows is PowerShell (no bash needed); Linux, macOS and
+> WSL use shfmt-conformant, bats-tested, shellcheck-linted bash libraries,
+> tools and templates.
 
 ## Documentation
 

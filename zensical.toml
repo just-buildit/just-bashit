@@ -1,6 +1,6 @@
 [project]
 site_name = "just-bashit"
-site_description = "shfmt-conformant, bats-tested, shellcheck-linted bash tools, templates, and more."
+site_description = "Turn a bare Windows, Linux or macOS machine into a dev box: native PowerShell tools for Windows, tested bash tools for the rest."
 site_author = "Matthew T Hunter"
 site_url = "https://just-buildit.github.io/just-bashit/"
 copyright = "Copyright &copy; 2024 Matthew T Hunter"
@@ -12,6 +12,7 @@ nav = [
   {"Getting Started" = "getting-started.md"},
   {"Guides" = [
     {"Setting up a new machine" = "guides/new-machine.md"},
+    {"Windows and WSL" = "windows.md"},
   ]},
   {"CLI" = [
     {"just-runit" = "just-runit.md"},
