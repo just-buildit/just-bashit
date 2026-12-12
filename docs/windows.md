@@ -2,7 +2,7 @@
 
 just-bashit treats **native Windows** as a first-class operating system, not as
 a Linux layer. It has its own entry points, written in PowerShell, that need
-no bash, no Git for Windows and no MSYS2 anywhere. WSL is a separate machine
+no bash and no Git for Windows, nothing but PowerShell. WSL is a separate machine
 that happens to share the hardware: it is Linux, and it uses the bash tools.
 
 ## Native Windows
@@ -48,7 +48,7 @@ A WSL distro is an ordinary Linux machine: use the Linux tabs everywhere, and
     and reaches the host's own sshd; the bash `sshd` step uses it to repair the
     Windows side from WSL.
 
-All three are WSL-only. A bash on native Windows (Git Bash, MSYS2, Cygwin) is
+All three are WSL-only. A bash on native Windows is
 refused, naming PowerShell and WSL.
 
 ## Which one am I in?
