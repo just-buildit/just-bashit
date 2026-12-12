@@ -83,7 +83,8 @@
     file only once the new copy decrypts to the same bytes; `run` refuses a
     VAR that changes how CMD runs (PATH, PATHEXT, COMSPEC, PSModulePath ...).
 
-    Differences from bash: values are text (UTF-8); `get` needs --show or
+    Differences from bash: values are text (UTF-8), and a UTF-8 byte-order
+    mark at the front of piped input is dropped; `get` needs --show or
     --clip; a .cmd or .bat CMD is refused when an argument holds a cmd
     metacharacter, which cmd.exe would act on.
 
@@ -521,6 +522,14 @@ function Read-JbSecretValue {
         $ms = [IO.MemoryStream]::new()
         [Console]::OpenStandardInput().CopyTo($ms)
         $b = $ms.ToArray()
+        # Windows PowerShell 5.1 prefixes a UTF-8 byte-order mark when it pipes
+        # into a native program under a UTF-8 console (chcp 65001), whatever
+        # $OutputEncoding says. A secret never begins with U+FEFF, and this is
+        # the one place the value is made: drop it, or a stored token carries
+        # three bytes in front and fails to authenticate.
+        if ($b.Length -ge 3 -and $b[0] -eq 0xEF -and $b[1] -eq 0xBB -and $b[2] -eq 0xBF) {
+            $b = $b[3..($b.Length - 1)]
+        }
         # PowerShell hands a string over as text plus a newline; that final
         # line ending is not part of the value (bash's `printf %s` has none).
         $n = $b.Length

@@ -61,7 +61,7 @@ function Write-Cfg([string[]]$Lines) { Set-Content -LiteralPath $cfg -Value $Lin
 Write-Cfg @("age $pub", "identity $ident", 'default_backend age')
 
 function Invoke-Secret {
-    param([string[]]$Arguments, [string]$InputText, [hashtable]$Environment = @{})
+    param([string[]]$Arguments, [string]$InputText, [byte[]]$InputBytes, [hashtable]$Environment = @{})
     $psi = [Diagnostics.ProcessStartInfo]::new((Get-Process -Id $PID).Path)
     foreach ($a in @('-NoProfile', '-File', $Script) + $Arguments) { $psi.ArgumentList.Add($a) }
     $psi.UseShellExecute = $false
@@ -73,13 +73,15 @@ function Invoke-Secret {
     foreach ($k in $Environment.Keys) { $psi.Environment[$k] = $Environment[$k] }
     $p = [Diagnostics.Process]::Start($psi)
     $o = $p.StandardOutput.ReadToEndAsync(); $e = $p.StandardError.ReadToEndAsync()
-    if ($null -ne $InputText) { $p.StandardInput.Write($InputText) }
+    if ($null -ne $InputBytes) { $p.StandardInput.BaseStream.Write($InputBytes, 0, $InputBytes.Length); $p.StandardInput.BaseStream.Flush() }
+    elseif ($null -ne $InputText) { $p.StandardInput.Write($InputText) }
     $p.StandardInput.Close()
     $p.WaitForExit()
     @{ Code = $p.ExitCode; Out = $o.Result; Err = $e.Result }
 }
 
 "secret.ps1: age"
+$pw0 = (Get-Process -Id $PID).Path
 $r = Invoke-Secret @('set', 'GH_TOKEN') -InputText "s3cret-value`r`n"
 Check 'set from the pipeline stores it' ($r.Code -eq 0 -and $r.Err -match 'stored GH_TOKEN \(age\)')
 $file = Join-Path $store 'GH_TOKEN.age'
@@ -114,6 +116,14 @@ $r = Invoke-Secret @('set', 'X', 'extra') -InputText 'v'
 Check 'a value as an argument is refused' ($r.Code -eq 1 -and $r.Err -match 'never an argument')
 $r = Invoke-Secret @('get', 'NOPE', '--show')
 Check 'an unknown secret names the list command' ($r.Code -eq 1 -and $r.Err -match "no secret 'NOPE'")
+
+# A UTF-8 byte-order mark in front of piped input (Windows PowerShell 5.1 adds
+# one under a UTF-8 console) is not part of the value.
+$bomIn = [byte[]](0xEF, 0xBB, 0xBF) + [Text.Encoding]::ASCII.GetBytes('tok123')
+$r = Invoke-Secret @('set', 'BOMT', '--backend', 'age') -InputBytes $bomIn
+$r2 = Invoke-Secret @('run', 'BOMT=V', '--', $pw0, '-NoProfile', '-Command', '[Console]::Out.Write([BitConverter]::ToString([Text.Encoding]::UTF8.GetBytes($env:V)))')
+Check 'a BOM at the front of the piped value is dropped before it is stored' ($r.Code -eq 0 -and $r2.Out -eq '74-6F-6B-31-32-33')
+$null = Invoke-Secret @('rm', 'BOMT')
 
 "secret.ps1: run"
 $pw = (Get-Process -Id $PID).Path
@@ -178,6 +188,31 @@ $r = Invoke-Secret @('set', 'Z') -InputText 'v' -Environment @{ JB_AGE = '' }
 Check 'a missing tool is one line naming the package' ($r.Code -eq 1 -and $r.Err -match 'age is not installed' -and $r.Err -match 'FiloSottile.age')
 $r = Invoke-Secret @('frobnicate')
 Check 'an unknown command is an error' ($r.Code -eq 1 -and $r.Err -match 'unknown command')
+
+"secret.ps1: through jbx in Windows PowerShell 5.1"
+$ps51 = (Get-Command powershell.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1)
+if ($ps51) {
+    $runner = Join-Path $Src 'just-runit.ps1'
+    $drv = Join-Path $root 'drv51.ps1'
+    $store51 = Join-Path $root 'store51'
+    @"
+`$env:JB_JBS_BASE = '$Src'
+`$env:JB_CACHE_DIR = '$(Join-Path $root 'cache51')'
+`$env:JB_SECRETS_DIR = '$store51'
+`$env:JB_SECRETS_CONFIG = '$(Join-Path $root 'none51')'
+function jbx { if (`$MyInvocation.ExpectingInput) { `$input | & '$runner' @args } else { & '$runner' @args } }
+('tok' + [char]0xE9 + '123') | jbx secret set T --backend dpapi
+jbx secret run T=V -Exec '$pw0' -NoProfile -Command '[Console]::Out.WriteLine([BitConverter]::ToString([Text.Encoding]::UTF8.GetBytes(`$env:V)))'
+"@ | Set-Content -LiteralPath $drv -Encoding UTF8
+    $want = '74-6F-6B-C3-A9-31-32-33'
+    foreach ($cp in @('default', '65001')) {
+        Remove-Item -Recurse -Force $store51 -ErrorAction SilentlyContinue
+        $line = if ($cp -eq '65001') { "chcp 65001 >nul & `"$($ps51.Source)`" -NoProfile -File `"$drv`"" }
+                else { "`"$($ps51.Source)`" -NoProfile -File `"$drv`"" }
+        $out = (& cmd.exe /d /c $line 2>&1 | Out-String)
+        Check "5.1, console codepage ${cp}: a non-ASCII value piped to jbx secret set arrives as the same bytes in run" ($out -match [regex]::Escape($want))
+    }
+} else { '  skip  Windows PowerShell 5.1 not found' }
 
 "secret.ps1: dpapi (no key file, no config)"
 Set-Content -LiteralPath $cfg -Value '# nothing here'

@@ -217,15 +217,18 @@ $script:enc0 = $OutputEncoding.WebName
 Write-TestScript 'stdin-echo.ps1' '[Console]::Out.WriteLine("got: " + [Console]::In.ReadToEnd().Trim())'
 function jbxp { if ($MyInvocation.ExpectingInput) { $input | & $Runner @args } else { & $Runner @args } }
 $got = @("alpha" | jbxp stdin-echo) -join ''
-Check 'a piped string reaches the script on stdin' ($got -match 'got: alpha')
+# A leading U+FEFF is allowed: Windows PowerShell 5.1 adds a byte-order mark
+# when it pipes into a native program under a UTF-8 console (chcp 65001), and
+# the runner cannot stop that; secret.ps1 drops it where the value is made.
+Check 'a piped string reaches the script on stdin' ($got -match 'got: \uFEFF?alpha')
 # Windows PowerShell 5.1 pipes through $OutputEncoding, US-ASCII there: a
 # non-ASCII value used to arrive as `?`, silently.
 Write-TestScript 'stdin-hex.ps1' '$b = [Console]::OpenStandardInput(); $m = [IO.MemoryStream]::new(); $b.CopyTo($m); [Console]::Out.WriteLine("hex: " + [BitConverter]::ToString($m.ToArray()))'
 $got = @(('caf' + [char]0xE9) | jbxp stdin-hex) -join ' '
-Check 'a non-ASCII piped value arrives as UTF-8 with no BOM and no ?' ($got -match 'hex: 63-61-66-C3-A9(-0D)?-0A\s*$')
+Check 'a non-ASCII piped value arrives as UTF-8, never as ? (a BOM may lead it)' ($got -match 'hex: (EF-BB-BF-)?63-61-66-C3-A9(-0D)?-0A\s*$')
 Check 'and the session keeps its own $OutputEncoding afterwards' ($OutputEncoding.WebName -eq $script:enc0)
 $got = @(@('a', 'b') | jbxp stdin-echo) -join ' '
-Check 'several piped lines all arrive' ($got -match 'got: a\s+b')
+Check 'several piped lines all arrive' ($got -match 'got: \uFEFF?a\s+b')
 Remove-Item -Recurse -Force $root
 Remove-Item Env:JB_JBS_BASE, Env:JB_CACHE_DIR
 "`n$pass passed, $fail failed"
