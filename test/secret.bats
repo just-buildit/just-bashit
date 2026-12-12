@@ -622,6 +622,7 @@ _roundtrip() {
 @test 'a missing tool is one error line naming what to install' {
 	# The running bash by path: the farm's own bash is macOS's 3.2.
 	local runit="${PROJECT_ROOT}/src/just_bashit/just-runit"
+	# shellcheck disable=SC2030  # this test's own PATH, deliberately; later tests set theirs
 	PATH="$(_bin_without age gpg)"
 	run "${BASH}" "${runit}" secret set A --backend age <<<"${VALUE}"
 	assert_failure
