@@ -627,6 +627,24 @@ prompt. Exit status: `0` done, `1` a package failed, `2` the file has no
 winget packages (a repo that declares only Linux tables: not a failure for
 `setup-system`, which treats `0` and `2` alike).
 
+#### winget is installed when missing
+
+winget ships inside **App Installer** (`Microsoft.DesktopAppInstaller`), which
+a fresh image, a new profile or a sandbox can lack. When winget is not found,
+`install-deps.ps1`, `get-jb.ps1` and `setup-system`'s `tools` step add App
+Installer first, then carry on. Two routes, cheapest first:
+
+1. register the copy Windows already carries for the user
+    (`Add-AppxPackage -RegisterByFamilyName`);
+1. download the bundle from `https://aka.ms/getwinget` and add it.
+
+A machine that has winget is never touched, and a dry run only says it would.
+Windows Server and LTSC have no Store, and the second route can also fail
+behind a proxy or without the VC++ runtime package; the run then stops with
+the manual route (`Install "App Installer" from the Microsoft Store`), as it
+did before. `JB_WINGET` set at all, even to empty, means a test is steering
+and the real installer is never run.
+
 ______________________________________________________________________
 
 ## Platform detection

@@ -116,8 +116,10 @@ On native Windows `jbx` is PowerShell all the way down: no Git for Windows, no
 bash, no uv. `get-jb.ps1` runs in Windows PowerShell 5.1 and PowerShell 7 and:
 
 1. Makes sure PowerShell 7 is there, installing `Microsoft.PowerShell` with
-    winget when it is not. A machine with no winget gets a warning with the
-    exact command, and `get-jb.ps1` still finishes.
+    winget when it is not. A machine with no winget gets App Installer first
+    ([how](install-deps.md#winget-is-installed-when-missing)); when that cannot
+    be had either, a warning with the exact command, and `get-jb.ps1` still
+    finishes.
 1. Downloads `just-runit.ps1`, the native runner, to
     `%LOCALAPPDATA%\just-bashit` (`JB_RUNNER_DIR`), from the same mirror the
     scripts come from (`JB_JBS_BASE`). The file is written beside itself and

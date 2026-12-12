@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **Native Windows: winget is installed when it is missing.**
+    `get-jb.ps1`, `install-deps.ps1` and `setup-system`'s `tools` step
+    add App Installer (register the user's copy, else download
+    `aka.ms/getwinget`) instead of stopping. A machine with winget is
+    untouched; where it cannot be had (Server, LTSC) the manual command
+    is named as before.
+
 ## [0.16.0] - 2026-12-10
 
 ### Added
