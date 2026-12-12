@@ -76,6 +76,9 @@ setup() {
 	mkdir -p "${HOME}"
 	export HOME GNUPGHOME="${JB_TEST_GNUPGHOME}"
 	unset XDG_DATA_HOME XDG_CONFIG_HOME
+	# Whatever the host runs, no systemd: the default backend must not depend on
+	# it. The creds tests point this at a directory that exists.
+	export JB_SYSTEMD_RUN_DIR="${BATS_TEST_TMPDIR}/no-systemd"
 	KEYS="${BATS_FILE_TMPDIR}/keys"
 	STORE="${HOME}/.local/share/jb/secrets"
 	CONF="${HOME}/.config/jb/secrets/recipients"
