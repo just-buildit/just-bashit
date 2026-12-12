@@ -975,6 +975,7 @@ _creds_stub() {
 		EOF
 	} >"${SPY}/bin/systemd-creds"
 	chmod +x "${SPY}/bin/systemd-creds"
+	# shellcheck disable=SC2031  # each test has its own PATH; this one is the stub's
 	PATH="${SPY}/bin:${PATH}"
 	export JB_SYSTEMD_RUN_DIR="${SPY}/run"
 }
@@ -992,6 +993,7 @@ _creds_stub() {
 	assert_output "${VALUE}"
 	run just-runit secret list
 	assert_output 'GH_TOKEN creds'
+	# shellcheck disable=SC2016  # expanded by the bash that run starts
 	run just-runit secret run GH_TOKEN=X -- bash -c 'printf %s "${X}"'
 	assert_output "${VALUE}"
 	# The name is the secret's, never the temporary file's (.NAME.creds.PID).
@@ -1080,8 +1082,10 @@ _creds_stub() {
 @test 'age-plugin-tpm: an age1tpm1 recipient and a plugin identity reach age as -r and -i' {
 	SPY="${BATS_TEST_TMPDIR}/spy"
 	mkdir -p "${SPY}/bin"
+	# shellcheck disable=SC2016  # the stub's own script: expanded where it runs
 	printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >>%q\ncat >/dev/null\n: >"${@: -1}"\n' "${SPY}/age.log" >"${SPY}/bin/age"
 	chmod +x "${SPY}/bin/age"
+	# shellcheck disable=SC2031  # each test has its own PATH; this one is the stub's
 	PATH="${SPY}/bin:${PATH}"
 	printf 'AGE-PLUGIN-TPM-1QQQQQ\n' >"${HOME}/tpm.id"
 	chmod 600 "${HOME}/tpm.id"

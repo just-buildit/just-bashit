@@ -728,7 +728,11 @@ copy. Two ways to have none:
     and not WSL without systemd; otherwise it is refused by name and is never
     the default. The credential is also bound to the secret's NAME, so a file
     renamed on disk no longer decrypts. Like `dpapi` on Windows, it is bound to
-    this machine: `migrate NAME --to age` for a portable copy.
+    this machine: `migrate NAME --to age` for a portable copy. Reinstalling
+    the OS, or losing systemd's host key (`/var/lib/systemd/credential.secret`,
+    root-only), loses every `creds` secret. "No key file" means none of yours:
+    without a TPM the credential also rests on that root-owned host key, so
+    root can decrypt it.
 - **`age-plugin-tpm`** needs no backend. Generate an identity with the plugin
     (`age-plugin-tpm --generate`), write its recipient (`age1tpm1...`) as an
     `age` line and the identity file as an `identity` line. The file holds a
