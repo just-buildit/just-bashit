@@ -264,7 +264,10 @@ function Invoke-JbTool {
     param(
         [Parameter(Mandatory)][string]$Exe,
         [string[]]$Arguments = @(),
-        [byte[]]$InputBytes
+        [byte[]]$InputBytes,
+        # 0 waits forever: encrypt and decrypt may sit on a pinentry. The gpg
+        # probe passes a short one, because a probe must never hang the CLI.
+        [int]$TimeoutSec = 0
     )
     $psi = [Diagnostics.ProcessStartInfo]::new($Exe)
     foreach ($a in $Arguments) { $psi.ArgumentList.Add($a) }
@@ -283,7 +286,16 @@ function Invoke-JbTool {
     }
     try { $p.StandardInput.Close() }
     catch [IO.IOException] { Write-Verbose "stdin closed early: $($_.Exception.Message)" }
-    $p.WaitForExit()
+    if ($TimeoutSec -gt 0) {
+        if (-not $p.WaitForExit($TimeoutSec * 1000)) {
+            # A tool that never exits (gpg autostarting an agent) is killed with
+            # its children, and reported as a status no real run produces.
+            $p.Kill($true)
+            return @{ Code = -999; Out = [byte[]]@(); Err = "$(Split-Path -Leaf $Exe) did not finish in $TimeoutSec s" }
+        }
+    } else {
+        $p.WaitForExit()
+    }
     # Bounded: a daemon the tool auto-starts (gpg-agent) inherits our
     # redirected pipes and holds them open after the tool itself exits, so an
     # unbounded wait would hang forever on a pipe nobody will close.
@@ -295,10 +307,15 @@ function Invoke-JbTool {
 
 # --- backends: the only code that differs between gpg and age -----------------
 
+$script:JbProbeTimeoutSec = 10
+
 function Test-JbGpgKey {
     $gpg = Find-JbTool -Name gpg
     if (-not $gpg) { return $false }
-    $r = Invoke-JbTool -Exe $gpg -Arguments '--batch', '--list-secret-keys', '--with-colons'
+    # Any failure, a timeout included, means no usable key: the default falls
+    # back to dpapi rather than hanging jbx secret set.
+    $r = Invoke-JbTool -Exe $gpg -Arguments '--batch', '--list-secret-keys', '--with-colons' -TimeoutSec $script:JbProbeTimeoutSec
+    if ($r.Code -eq -999) { Write-Verbose "gpg probe: $($r.Err); treating as no gpg key" }
     $r.Code -eq 0 -and ([Text.Encoding]::UTF8.GetString($r.Out) -match '(?m)^sec')
 }
 

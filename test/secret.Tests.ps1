@@ -89,6 +89,30 @@ function Invoke-Secret {
     @{ Code = $p.ExitCode; Out = $o.Result; Err = $e.Result }
 }
 
+function Invoke-Pwsh {
+    # A child pwsh running Command, killed after 60 s so a hang fails one
+    # Check instead of cancelling the job. Returns its trimmed stdout.
+    param([string]$Command, [hashtable]$Environment = @{})
+    $psi = [Diagnostics.ProcessStartInfo]::new((Get-Process -Id $PID).Path)
+    foreach ($a in @('-NoProfile', '-Command', $Command)) { $psi.ArgumentList.Add($a) }
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardInput = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.Environment['JB_SECRETS_DIR'] = $store
+    $psi.Environment['JB_SECRETS_CONFIG'] = $cfg
+    foreach ($k in $Environment.Keys) { $psi.Environment[$k] = $Environment[$k] }
+    $p = [Diagnostics.Process]::Start($psi)
+    $o = $p.StandardOutput.ReadToEndAsync(); $null = $p.StandardError.ReadToEndAsync()
+    $p.StandardInput.Close()
+    if (-not $p.WaitForExit(60000)) {
+        $p.Kill($true)
+        "  HANG  pwsh -Command '$Command' did not exit in 60 s"
+        return 'HANG'
+    }
+    $o.Result.Trim()
+}
+
 "secret.ps1: age"
 $pw0 = (Get-Process -Id $PID).Path
 $r = Invoke-Secret @('set', 'GH_TOKEN') -InputText "s3cret-value`r`n"
@@ -203,16 +227,28 @@ Check 'an unknown command is an error' ($r.Code -eq 1 -and $r.Err -match 'unknow
 "secret.ps1: dpapi (no key file, no config)"
 Set-Content -LiteralPath $cfg -Value '# nothing here'
 # Diagnostics: is DPAPI or default-backend resolution (gpg.exe) the slow one?
-$env:JB_SECRETS_CONFIG = $cfg; $env:JB_SECRETS_DIR = $store
 $sw = [Diagnostics.Stopwatch]::StartNew()
 $r = Invoke-Secret @('set', 'D1', '--backend', 'dpapi') -InputText 'dp-value'
 "  time  set --backend dpapi: $($sw.ElapsedMilliseconds) ms"
+# Which gpg does this machine have? Resolved the way the product does.
+$gpgPath = Invoke-Pwsh ". '$Script'; Find-JbTool -Name gpg"
+"  diag  Find-JbTool gpg -> [$gpgPath]"
+if ($gpgPath) { "  diag  $(& $gpgPath --version 2>&1 | Select-Object -First 1)" }
+# Default path with the real probe, in a child that is killed if it hangs.
 $sw.Restart()
-$gb = & (Get-Process -Id $PID).Path -NoProfile -Command ". '$Script'; Get-JbDefaultBackend"
+$gb = Invoke-Pwsh ". '$Script'; Get-JbDefaultBackend"
 "  time  Get-JbDefaultBackend: $($sw.ElapsedMilliseconds) ms (-> $gb)"
+Check 'the real default-backend probe finishes, and names a backend' ($gb -in 'dpapi', 'gpg')
 # Default path with the gpg probe stubbed: no dependence on the host's gpg.
-$gb = & (Get-Process -Id $PID).Path -NoProfile -Command ". '$Script'; function Test-JbGpgKey { `$false }; Get-JbDefaultBackend"
+$gb = Invoke-Pwsh ". '$Script'; function Test-JbGpgKey { `$false }; Get-JbDefaultBackend"
 Check 'with no gpg key and no default_backend, the default is dpapi' ($gb -eq 'dpapi')
+# A gpg that never exits must not hang the probe: it times out to "no key".
+$slow = Join-Path $root 'slow-gpg.cmd'
+Set-Content -LiteralPath $slow -Value "@powershell -NoProfile -Command Start-Sleep 60"
+$sw.Restart()
+$gb = Invoke-Pwsh ". '$Script'; `$script:JbProbeTimeoutSec = 2; Test-JbGpgKey" @{ JB_GPG = $slow }
+Check 'a gpg that never exits times out to no key' ($gb -eq 'False' -and $sw.ElapsedMilliseconds -lt 30000)
+"  time  hung-gpg probe: $($sw.ElapsedMilliseconds) ms"
 Check 'set --backend dpapi stores a .dpapi file' ($r.Code -eq 0 -and (Test-Path -LiteralPath (Join-Path $store 'D1.dpapi')))
 Check 'the blob holds no plaintext' (-not ([Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes((Join-Path $store 'D1.dpapi'))) -match 'dp-value'))
 $r = Invoke-Secret @('get', 'D1', '--show')
