@@ -1,89 +1,157 @@
 # Setting up a new machine
 
-A start-to-finish walkthrough: bare OS to a working shell, using
-[`setup-system`](../setup-system.md). That page is the reference — every flag,
-every step, every option. This one is the narrative: what to run, what it does
-to your machine, how to check it worked, and what to do when it didn't.
+A start-to-finish walkthrough: a bare machine to a working one, using
+[`setup-system`](../setup-system.md), on **native Windows**, Linux, macOS or
+WSL. That page is the reference — every flag, every step, every option. This
+one is the narrative: what to run, what it does to your machine, how to check
+it worked, and what to do when it didn't.
+
+Each step below has one tab per kind of machine. Native Windows is PowerShell
+from first command to last: no bash, no Git for Windows, no WSL. The sections
+from [What changed on disk](#what-changed-on-disk-linux-macos-and-wsl) down are about the bash
+configuration of Linux, macOS and WSL, and say so; native Windows has its own
+[short section](#native-windows-what-changed).
 
 ______________________________________________________________________
 
 ## The short version
 
-```bash
-. <(curl -sSL https://just-buildit.github.io/get-jb.sh)   # get jb + jbx
-jbx setup-system --dry-run                                # read the plan
-jbx setup-system                                          # run it
-exec bash -l                                              # apply it
-```
+=== "Windows (native)"
 
-Four commands. The rest of this page is what each one does and why you might
-want to deviate.
+    ```powershell
+    irm https://just-buildit.github.io/get-jb.ps1 | iex   # get jbx
+    jbx setup-system -DryRun                              # read the plan
+    jbx setup-system                                      # run it
+    ```
+
+    Three commands, and no fourth: `jbx` applies the new `PATH` to the
+    window you ran it in.
+
+=== "Linux, macOS and WSL"
+
+    ```bash
+    . <(curl -sSL https://just-buildit.github.io/get-jb.sh)   # get jb + jbx
+    jbx setup-system --dry-run                                # read the plan
+    jbx setup-system                                          # run it
+    exec bash -l                                              # apply it
+    ```
+
+    Four commands.
+
+The rest of this page is what each one does and why you might want to
+deviate.
 
 ______________________________________________________________________
 
 ## Before you start
 
-`setup-system` needs `bash` 3.2 or newer and `curl`. Everything else it either
-installs or skips with a note.
+=== "Windows (native)"
 
-It will:
+    Windows PowerShell 5.1 or PowerShell 7, and `winget` (it ships with
+    current Windows 10 and 11). Everything else it either installs or skips
+    with a note; when the machine has only 5.1, `get-jb.ps1` installs
+    PowerShell 7 first, because the setup script is a PowerShell 7 one.
 
-- write two files under `~/.config/just-bashit/` and append **one line** to
-    each of `~/.bashrc` and `~/.profile`
-- create an ssh key **only** if `~/.ssh` has none
-- set git defaults **only** where you have not already set a value
-- install packages from a `bootstrap.toml` in the current directory, if there is one
+    It will:
 
-It will not: touch anything else in your `~/.bashrc`, set `user.name` or
-`user.email`, replace a key you already have, or overwrite a git setting you
-chose. Re-running it is how you upgrade, not a mistake.
+    - add a marked `jbx` block to your PowerShell profiles (both editions)
+    - install the toolchain with winget: CMake, Git, the GitHub CLI, `age`,
+        PowerShell 7 and the MSVC Build Tools with clang-cl
+    - move Documents, Desktop and the rest back from OneDrive's folder
+        redirection to the local profile (the `folders` step)
+    - create an ssh key **only** if `~/.ssh` has none, and put it in Windows'
+        own ssh-agent
+    - set git defaults **only** where you have not already set a value
+    - turn on Windows' OpenSSH server (the `sshd` step; one UAC prompt):
+        key-only, and the one step that opens a listening port. Leave it out
+        with `-Skip sshd`.
+    - install `uv`, the PSScriptAnalyzer module and Claude Code
+
+    It will not: set `user.name` or `user.email`, replace a key you already
+    have, overwrite a git setting you chose, or touch your own profile lines.
+    Re-running it is how you upgrade, not a mistake.
+
+=== "Linux, macOS and WSL"
+
+    `setup-system` needs `bash` 3.2 or newer and `curl`. Everything else it
+    either installs or skips with a note.
+
+    It will:
+
+    - write two files under `~/.config/just-bashit/` and append **one line**
+        to each of `~/.bashrc` and `~/.profile`
+    - create an ssh key **only** if `~/.ssh` has none
+    - set git defaults **only** where you have not already set a value
+    - install packages from a `bootstrap.toml` in the current directory, if
+        there is one
+
+    It will not: touch anything else in your `~/.bashrc`, set `user.name` or
+    `user.email`, replace a key you already have, or overwrite a git setting
+    you chose. Re-running it is how you upgrade, not a mistake.
 
 !!! tip "Read the plan first"
 
-    `--dry-run` prints every command it would run and writes nothing at all.
-    On a machine you care about, run that before the real thing.
+    `--dry-run` (`-DryRun` in PowerShell) prints every command it would run
+    and writes nothing at all. On a machine you care about, run that before
+    the real thing.
 
 ______________________________________________________________________
 
 ## Step 1 — get `jb` and `jbx`
 
-```bash
-. <(curl -sSL https://just-buildit.github.io/get-jb.sh)
-```
+=== "Windows (native)"
 
-Sourced rather than piped to `bash`, so the `PATH` change applies to the shell
-you are sitting in. If you pipe it instead, open a new shell afterwards.
+    ```powershell
+    irm https://just-buildit.github.io/get-jb.ps1 | iex
+    ```
+
+    `iex` runs it in your own session, so `jbx` works in this window at once;
+    new windows get it from the profile block. If PowerShell refuses to run
+    the profile (an execution policy of `Restricted` or `AllSigned`),
+    `get-jb.ps1` ends with the one-line fix.
+
+=== "Linux, macOS and WSL"
+
+    ```bash
+    . <(curl -sSL https://just-buildit.github.io/get-jb.sh)
+    ```
+
+    Sourced rather than piped to `bash`, so the `PATH` change applies to the
+    shell you are sitting in. If you pipe it instead, open a new shell
+    afterwards.
 
 `jbx` fetches a script, runs it, and discards it — nothing is installed for
 `setup-system` itself. See [just-runit](../just-runit.md).
 
-!!! tip "Native Windows: start in PowerShell"
+On native Windows `setup-system` is `setup-system.ps1`, one step at a time
+like the bash one (`deps folders ssh sshd git tools pwsh claude`), with
+PowerShell's option spellings (`-DryRun`, `-Steps ssh,git`, `-Skip`). The
+`shell` and `certs` steps are Linux, macOS and WSL's and are refused with the
+reason. Details: [From PowerShell](../just-runit.md#from-powershell-windows).
 
-    ```powershell
-    irm https://just-buildit.github.io/get-jb.ps1 | iex
-    jbx setup-system -DryRun
-    jbx setup-system
-    ```
-
-    There is no bash, Git for Windows or uv in this path. `get-jb.ps1` makes
-    sure PowerShell 7 is installed, downloads the native runner and adds
-    `jbx` to your PowerShell profile; `setup-system` is then
-    `setup-system.ps1`, one step at a time like the bash one (`deps folders ssh sshd git tools pwsh claude`), with PowerShell's option spellings
-    (`-DryRun`, `-Steps ssh,git`, `-Skip`). The `shell` and `certs` steps are
-    Linux/WSL's and are refused with the reason. Details:
-    [From PowerShell](../just-runit.md#from-powershell-windows).
-
-    **Windows with WSL:** run the Linux steps below inside the distro as on
-    any Linux machine. The Windows side (an `sshd` that survives the distro
-    stopping) is `setup-windows-side.sh`, run from the WSL shell.
+**Windows with WSL:** a WSL distro is an ordinary Linux machine; use the
+Linux tabs inside it. The Windows side of the same box is native Windows, so
+run the Windows tabs from PowerShell there too. The two halves are separate
+installs. [Windows and WSL](../windows.md) says how they meet.
 
 ______________________________________________________________________
 
 ## Step 2 — look at the plan
 
-```bash
-jbx setup-system --dry-run
-```
+=== "Windows (native)"
+
+    ```powershell
+    jbx setup-system -DryRun
+    ```
+
+=== "Linux, macOS and WSL"
+
+    ```bash
+    jbx setup-system --dry-run
+    ```
+
+The Linux and macOS plan reads like this; the Windows one lists the same
+steps with winget in place of the system package manager.
 
 ```
 just-bashit setup-system
@@ -107,36 +175,86 @@ ______________________________________________________________________
 
 ## Step 3 — run it
 
-```bash
-jbx setup-system
-```
+=== "Windows (native)"
 
-Or a subset — the steps are independent and always run in dependency order,
-whatever order you name them in:
+    ```powershell
+    jbx setup-system                          # everything
+    jbx setup-system -Steps ssh,git           # only these
+    jbx setup-system -Skip claude,tools       # everything except these
+    ```
 
-```bash
-jbx setup-system -s shell,ssh     # only these
-jbx setup-system -x claude,tools  # everything except these
-```
+    `sshd` raises one UAC prompt the first time (`-Yes` suppresses prompts;
+    then it runs only from an elevated shell).
 
-The `ssh` step will prompt for a key passphrase if it generates one. Nothing
-else is interactive.
+=== "Linux, macOS and WSL"
+
+    ```bash
+    jbx setup-system
+    jbx setup-system -s shell,ssh     # only these
+    jbx setup-system -x claude,tools  # everything except these
+    ```
+
+The steps are independent and always run in dependency order, whatever order
+you name them in. The `ssh` step will prompt for a key passphrase if it
+generates one. Nothing else is interactive.
 
 ______________________________________________________________________
 
 ## Step 4 — apply it
 
-```bash
-exec bash -l
-```
+=== "Windows (native)"
 
-Your current shell has already read its rc files; nothing you install changes
-it retroactively. A login shell (`-l`) is what picks up `~/.profile`, so use
-that rather than plain `exec bash` the first time.
+    Nothing to do in the window you ran it from: a tool an install put on the
+    Windows `Path` is added to your session's `PATH` when the script ends, and
+    `jbx` says so for each one (`jbx: applied to this session: PATH+=DIR`).
+    Run `setup-system.ps1` directly instead of through `jbx` and nothing sets
+    that up: open a new PowerShell window.
+
+=== "Linux, macOS and WSL"
+
+    ```bash
+    exec bash -l
+    ```
+
+    Your current shell has already read its rc files; nothing you install
+    changes it retroactively. A login shell (`-l`) is what picks up
+    `~/.profile`, so use that rather than plain `exec bash` the first time.
 
 ______________________________________________________________________
 
-## What changed on disk
+## Native Windows: what changed
+
+Outside the packages winget installed, the footprint is small:
+
+- **Your PowerShell profiles** (`profile.ps1` of Windows PowerShell and of
+    PowerShell 7) hold one block between `# >>> just-bashit get-jb.ps1 >>>` and
+    `# <<< just-bashit get-jb.ps1 <<<`: the `jbx` and `just-runit` functions.
+    Re-running `get-jb.ps1` rewrites the block in place. Your own lines are
+    never touched. Interactive key bindings are separate and opt-in: see
+    [`profile-template.ps1`](../templates.md#profile-templateps1).
+- **`%LOCALAPPDATA%\just-bashit\just-runit.ps1`**, the runner, and its cache
+    in `%LOCALAPPDATA%\just-runit\jbs`.
+- **Your user `Path`**, in the registry, when a step needed a directory on it.
+- **Windows services and tasks** from `sshd`: the OpenSSH server, the ssh-agent
+    service, a firewall rule, and, when you have a WSL distro, a boot task that
+    keeps it running.
+
+Check it worked:
+
+```powershell
+jbx --version
+Get-Command git, cmake, gh                 # found
+ssh-add -l                                 # your box key, in Windows' agent
+Get-Service sshd                           # Running
+```
+
+To remove `jbx`, delete the marked block from both profiles and
+`%LOCALAPPDATA%\just-bashit`. Nothing else here needs undoing by hand; the
+packages are ordinary winget installs.
+
+______________________________________________________________________
+
+## What changed on disk (Linux, macOS and WSL)
 
 ```
 ~/.config/just-bashit/
@@ -160,7 +278,7 @@ old copy as `bashrc.sh.bak`; uninstalling is deleting the two lines.
 
 ______________________________________________________________________
 
-## Which file gets read when
+## Which file gets read when (Linux, macOS and WSL)
 
 The split between the two files is the one design decision worth
 understanding, because it is what makes tooling outside your terminal work.
@@ -204,7 +322,7 @@ Both paths converge; neither duplicates the other.
 
 ______________________________________________________________________
 
-## Checking it worked
+## Checking it worked (Linux, macOS and WSL)
 
 ```bash
 # arrows search history rather than walking it
@@ -226,7 +344,7 @@ your last command.
 
 ______________________________________________________________________
 
-## Making it yours
+## Making it yours (Linux, macOS and WSL)
 
 **Add things** in `~/.config/just-bashit/bashrc.d/*.sh`. Sourced last, so they
 win, and untouched by upgrades.
@@ -255,6 +373,13 @@ it.
 ______________________________________________________________________
 
 ## Per-environment notes
+
+=== "Windows (native)"
+
+    Covered by the Windows tabs above. The one thing to know about the
+    machine: with OneDrive's Known Folder Move on, `Documents` (and so
+    `$PROFILE`) lives in OneDrive. The `folders` step moves it back to the
+    local profile, and `get-jb.ps1` writes `jbx` into the local profiles.
 
 === "WSL2"
 
@@ -323,6 +448,10 @@ ______________________________________________________________________
 
 ## Troubleshooting
 
+The table is for the bash configuration. On native Windows, run
+`jbx setup-system -DryRun -Steps <step>` to see what one step would do; each
+step's summary line says what happened or why it did not.
+
 | Symptom                                | Cause                                                 | Fix                                                                                                                  |
 | -------------------------------------- | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | Nothing changed                        | The shell you ran it in had already read its rc files | `exec bash -l`                                                                                                       |
@@ -335,7 +464,7 @@ ______________________________________________________________________
 
 ______________________________________________________________________
 
-## Uninstalling
+## Uninstalling (Linux, macOS and WSL)
 
 ```bash
 # 1. remove the two source lines

@@ -107,12 +107,19 @@ The PowerShell half. `bashrc-template.sh` makes bash behave; this makes
 `pwsh` behave the same way, so moving between WSL and Windows on one machine
 does not mean holding two sets of key bindings in your head.
 
+On native Windows, fetch it from the mirror into your profile:
+
 ```powershell
-jbx setup-system --template-profile $PROFILE.CurrentUserAllHosts
+irm https://just-buildit.github.io/jbs/profile-template.ps1 |
+    Add-Content $PROFILE.CurrentUserAllHosts
 ```
 
-A `.ps1` path, or stdout when jbx is called from PowerShell, gets this
-template rather than the POSIX one.
+From bash (a WSL distro writing a Windows profile, say), a `.ps1` path given
+to `--template-profile` gets this template rather than the POSIX one:
+
+```bash
+jbx setup-system --template-profile /mnt/c/Users/you/Documents/PowerShell/profile.ps1
+```
 
 **The headline is Up/Down.** In bash, `history-search-backward` on the arrow
 keys means typing a prefix and pressing Up walks only the commands that
