@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-12
+
 ### Added
 
 - **`just-runit secret`: a `creds` backend, so no key file is needed on Linux.**
