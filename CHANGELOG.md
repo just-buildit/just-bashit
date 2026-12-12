@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.17.2] - 2026-12-12
+
 ### Fixed
 
 - **`jbx setup-system` sshd step: a refused login-shell write no longer aborts
