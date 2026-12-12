@@ -404,6 +404,49 @@ try {
     Check 'claude: a failed install.ps1 is reported as failed' ($r.Out -match 'install\.ps1 exited 3' -and $r.Out -match 'claude:  failed')
 } finally { Remove-Item -Path $archKey -Recurse -Force -ErrorAction SilentlyContinue }
 
+# Invoke-JbBounded: the GitHub probe must never stall setup (VS Code's
+# terminal hung it). Lifted from the script by AST, run for real.
+$mainAst = [Management.Automation.Language.Parser]::ParseInput($main, [ref]$null, [ref]$null)
+$bfn = $mainAst.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Invoke-JbBounded' }, $true)
+. ([scriptblock]::Create($bfn.Extent.Text))
+$sw = [Diagnostics.Stopwatch]::StartNew()
+$r = Invoke-JbBounded -Exe $PwshExe -Arguments '-NoProfile', '-Command', 'Start-Sleep 60' -TimeoutSec 2
+Check 'bounded: a program that never finishes is stopped and named TimedOut' ($r.TimedOut -and $sw.ElapsedMilliseconds -lt 20000)
+$r = Invoke-JbBounded -Exe $PwshExe -Arguments '-NoProfile', '-Command', '[Console]::Out.Write("out"); [Console]::Error.Write("err")' -TimeoutSec 30
+Check 'bounded: stdout and stderr both come back, exit code kept' (-not $r.TimedOut -and $r.Code -eq 0 -and $r.Text -eq 'outerr')
+$sw.Restart()
+$r = Invoke-JbBounded -Exe $PwshExe -Arguments '-NoProfile', '-Command', '[Console]::In.ReadToEnd().Length' -TimeoutSec 30
+Check 'bounded: stdin is closed, so a program that reads it sees EOF and finishes' (-not $r.TimedOut -and $r.Text.Trim() -eq '0' -and $sw.ElapsedMilliseconds -lt 20000)
+
+# The DISM cmdlets fail under pwsh 7 with "Class not registered" on some
+# machines; windows-sshd.ps1 then asks Windows PowerShell 5.1. Lifted by AST.
+$sshdAst = [Management.Automation.Language.Parser]::ParseInput([IO.File]::ReadAllText((Join-Path $Src 'windows-sshd.ps1')), [ref]$null, [ref]$null)
+foreach ($nm in 'Get-SshdCapability', 'Install-SshdCapability') {
+    . ([scriptblock]::Create($sshdAst.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $nm }, $true).Extent.Text))
+}
+$InformationPreference = 'SilentlyContinue'
+function Get-WindowsCapability { throw 'Class not registered' }
+$script:ps51Calls = @()
+function Invoke-JbWinPs51 {
+    param([string]$Command)
+    $script:ps51Calls += $Command
+    if ($Command -match '^Get-') { '{"Name":"OpenSSH.Server~~~~0.0.1.0","State":"Installed"}' }
+}
+$cap = Get-SshdCapability
+Check 'sshd capability: "Class not registered" falls back to Windows PowerShell 5.1 and still answers' ($cap.State -eq 'Installed' -and $script:ps51Calls.Count -eq 1)
+function Get-SshdCapability { [pscustomobject]@{ Name = 'OpenSSH.Server~~~~0.0.1.0'; State = 'NotPresent' } }
+function Get-ServicingRebootPending { @() }
+function Add-WindowsCapability { throw 'Class not registered' }
+$script:ps51Calls = @()
+Install-SshdCapability
+Check 'sshd capability: an install that fails with "Class not registered" is retried in 5.1' (
+    $script:ps51Calls.Count -eq 1 -and $script:ps51Calls[0] -match "^Add-WindowsCapability -Online -Name 'OpenSSH.Server~~~~0.0.1.0'")
+function Add-WindowsCapability { throw 'servicing failed 0x800f0950' }
+$script:ps51Calls = @()
+$threw = $false
+try { Install-SshdCapability } catch { $threw = $true }
+Check 'sshd capability: a real servicing error is not retried, it surfaces' ($threw -and $script:ps51Calls.Count -eq 0)
+$InformationPreference = 'Continue'
 Remove-Item -Recurse -Force $root
 "`n$pass passed, $fail failed"
 exit $fail

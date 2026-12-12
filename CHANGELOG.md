@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **`jbx setup-system` can no longer stall on a GitHub probe, and the sshd
+    step survives "Class not registered".** The GitHub key check now runs
+    with stdin closed and a 30 s deadline (it hung in VS Code's terminal).
+    Where `Get-WindowsCapability` fails under pwsh 7 with "Class not
+    registered", the OpenSSH server capability is queried and installed
+    through Windows PowerShell 5.1 instead.
+
 ## [0.17.0] - 2026-12-12
 
 ### Added
