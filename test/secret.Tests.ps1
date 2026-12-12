@@ -69,7 +69,7 @@ Write-Cfg @("age $pub", "identity $ident", 'default_backend age')
 $ChildExitSec = 60
 $ChildPipeSec = 10
 
-function Start-Child {
+function Invoke-Child {
     param([string[]]$Arguments, [hashtable]$Environment = @{})
     $psi = [Diagnostics.ProcessStartInfo]::new((Get-Process -Id $PID).Path)
     foreach ($a in $Arguments) { $psi.ArgumentList.Add($a) }
@@ -122,7 +122,7 @@ function Complete-Child {
 
 function Invoke-Secret {
     param([string[]]$Arguments, [string]$InputText, [byte[]]$InputBytes, [hashtable]$Environment = @{})
-    $p = Start-Child (@('-NoProfile', '-File', $Script) + $Arguments) $Environment
+    $p = Invoke-Child (@('-NoProfile', '-File', $Script) + $Arguments) $Environment
     $o = $p.StandardOutput.ReadToEndAsync(); $e = $p.StandardError.ReadToEndAsync()
     if ($null -ne $InputBytes) { $p.StandardInput.BaseStream.Write($InputBytes, 0, $InputBytes.Length); $p.StandardInput.BaseStream.Flush() }
     elseif ($null -ne $InputText) { $p.StandardInput.Write($InputText) }
@@ -133,7 +133,7 @@ function Invoke-Secret {
 function Invoke-Pwsh {
     # A child pwsh running Command; returns its trimmed stdout, or 'HANG'.
     param([string]$Command, [hashtable]$Environment = @{})
-    $p = Start-Child @('-NoProfile', '-Command', $Command) $Environment
+    $p = Invoke-Child @('-NoProfile', '-Command', $Command) $Environment
     $o = $p.StandardOutput.ReadToEndAsync(); $e = $p.StandardError.ReadToEndAsync()
     $p.StandardInput.Close()
     $r = Complete-Child $p $o $e "pwsh -Command '$Command'"
