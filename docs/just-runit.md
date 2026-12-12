@@ -654,10 +654,13 @@ just-runit cache -h              # show cache subcommand help
 
 ### `just-runit secret`
 
-!!! note "Linux, macOS and WSL only"
+!!! note "Native Windows has its own: `jbx secret`"
 
-    `secret` is bash, and native Windows `jbx` (PowerShell) has no `secret`
-    subcommand. On Windows, use it from a WSL distro.
+    On native Windows `jbx secret ...` runs `secret.ps1`, a PowerShell 7
+    script with the same commands and the same config format, plus a
+    **`dpapi` backend** that needs no key file at all. See
+    [Native Windows](#secret-on-native-windows) below; what follows is the
+    bash tool (Linux, macOS and WSL).
 
 Stores a secret encrypted with **gpg or age** and hands it to one command, so
 a token no longer sits in a plaintext file or a shell profile that exports it
@@ -710,8 +713,7 @@ planted in the directory you run from cannot choose the key.
 `error:` line naming the `chmod` that fixes it. An editor running under
 umask 002 -- the default for a login on Debian and Fedora -- creates the
 recipients file as 664, which is refused: `chmod 600` it once. A symlinked
-file (a stow-style dotfile) is judged by the file it points to. `secret` is
-for Linux, macOS and WSL.
+file (a stow-style dotfile) is judged by the file it points to.
 
 With no `gpg` line, gpg encrypts to your own key. With no `default_backend`,
 `set` uses gpg when you have a gpg secret key, else age. An unknown key is an
@@ -736,6 +738,57 @@ error, not a skipped line, so a typo cannot leave a recipient out.
     error message carries a value.
 
 `setup-system -s deps` installs gpg and age.
+
+#### `secret` on native Windows
+
+```powershell
+jbx secret set GH_TOKEN                         # no-echo prompt
+"$token" | jbx secret set GH_TOKEN              # or from the pipeline
+jbx secret run GH_TOKEN=GITHUB_TOKEN -- gh auth status
+jbx secret get GH_TOKEN --clip                  # to the clipboard
+jbx secret list
+```
+
+The commands are the bash tool's: `set`, `get`, `run`, `list`, `rm`,
+`migrate` and `rekey`, with GNU-style options (`--backend`, `--show`,
+`--to`) or PowerShell's (`-Backend`, `-Show`, `-To`). The store is
+`%LOCALAPPDATA%\jb\secrets` (`JB_SECRETS_DIR`), the config
+`%APPDATA%\jb\secrets\recipients` (`JB_SECRETS_CONFIG`), in the bash
+format, with `~\` for your profile.
+
+**Backends.** Three, and the extension is the backend:
+
+| backend | file     | key material                                                   |
+| ------- | -------- | -------------------------------------------------------------- |
+| `dpapi` | `.dpapi` | none: Windows encrypts to your account; no key file, no config |
+| `age`   | `.age`   | an `identity` file (age-keygen's output, or an ssh key)        |
+| `gpg`   | `.gpg`   | your gpg key, or the `gpg FINGERPRINT` recipients              |
+
+With no `default_backend` and no gpg secret key, `set` uses **`dpapi`**:
+nothing to generate, nothing to leave on disk, nothing to back up or leak.
+Only you, on this machine, signed in as you, can decrypt it, which is also its
+limit: a reset profile, or a second machine, needs a portable backend. Use
+`migrate NAME --to age` for that; `age` and `gpg` secrets are the same files
+the bash tool reads. To keep the age key itself off the disk too, point
+`identity` at an age-plugin-tpm identity (a TPM-sealed handle, useless off the
+device) or an ssh key held by an agent.
+
+**Permissions** are ACLs, not modes. The store and every file written are
+given an ACL naming only you. The config, and an age identity file, are
+refused when anyone but you, SYSTEM or Administrators can write (config) or
+read (identity) them; the error carries the `icacls` line that fixes it.
+
+**What differs from bash:**
+
+- Values are text (UTF-8).
+- `get` needs `--show` or `--clip`: under `jbx` the script cannot tell a
+    terminal from a pipe, so it never guesses.
+- `run` starts CMD as a child and exits with its status; PowerShell has no
+    `exec`. It refuses `PATH`, `PATHEXT`, `COMSPEC`, `PSModulePath` and a few
+    more as a VAR, and a `.cmd` or `.bat` CMD whose argument holds a cmd
+    metacharacter (`& | < > ^ % "` or `!`), which cmd.exe would act on.
+- gpg is found under `Git\usr\bin` when it is not on `PATH`, and age under
+    winget's `Links` directory. `jbx setup-system` installs age.
 
 ### `just-runit version`
 

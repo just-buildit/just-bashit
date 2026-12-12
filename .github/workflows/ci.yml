@@ -172,6 +172,10 @@ jobs:
       # real windows-sshd / winget / registry Path / broadcast runs execute
       # here (test/windows-real.windows.ps1). The runner fails this job if the
       # variable is missing, so they cannot be skipped into a green.
+      # secret.Tests.ps1 runs the real age; the suite fails on CI without it.
+      - name: Install age (for secret.ps1's tests)
+        run: winget install --id FiloSottile.age --exact --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
+
       - name: Native PowerShell tests (pwsh 7 and Windows PowerShell 5.1)
         env:
           JB_REAL_WINDOWS_RUNS: '1'

@@ -35,6 +35,7 @@ $Editions = [ordered]@{
     'windows-folders.windows.ps1' = 'both'
     'install-deps.Tests.ps1'     = '7'
     'setup-system.Tests.ps1'     = '7'
+    'secret.Tests.ps1'           = '7'
     'windows-real.windows.ps1'   = '7'
 }
 
