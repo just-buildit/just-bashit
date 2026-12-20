@@ -4,3 +4,4 @@ gcovr/
 test-results/
 site/
 __pycache__/
+.cache/

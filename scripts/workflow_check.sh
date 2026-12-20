@@ -30,15 +30,9 @@
 #      main for #142 and the merge went through, because nothing that         #
 #      gates a merge waited for it.                                           #
 #                                                                            #
-#   5. Every `actions/checkout` of THIS repo (a step with no `repository:`) #
-#      sets `submodules: recursive` (or true), whatever its job runs. bats   #
-#      and its helpers are submodules; the lint job's checkout had none, so  #
-#      test-lint-gates died on a missing test/bats/bin/bats (#258) while     #
-#      every test job passed. The rule is per STEP and structural: deciding  #
-#      which jobs "run bats" is a spelling chase (`make -C . test`, a direct #
-#      bats call), and another repo's checkout never counts for this one.    #
-#      A job that must not fetch them is named in SUBMODULES_EXEMPT below,   #
-#      with its reason: today only canonical's vendored workflows.           #
+#                                                                            #
+# Gate 5 (every checkout fetches the submodules, #258) went with the        #
+# submodules: bats is a pinned download now (scripts/fetch-bats.sh).        #
 #                                                                            #
 # Parsing is deliberately shallow and stdlib-only: awk over the keys this     #
 # needs, not a YAML library, because the gate has to run in the same          #
@@ -58,16 +52,6 @@ rc=0
 total_jobs=0
 total_up=0
 total_down=0
-total_co=0
-# workflow:job pairs whose checkout does not fetch the submodules, each with
-# its reason. Both are canonical's workflows, vendored verbatim (standard.mk
-# VENDORED_FILES): this repo cannot edit them, and neither runs bats.
-SUBMODULES_EXEMPT=(
-	# changes reads `git diff` to decide what CI runs; it runs no suite.
-	changes.yml:changes
-	# retire deletes a merged train's branches through the API.
-	train-retire.yml:retire
-)
 
 # ---------------------------------------------------------------------------
 # Extract the shape of one workflow: one record per line, so the shell side
@@ -78,9 +62,6 @@ SUBMODULES_EXEMPT=(
 #   up<TAB>NAME<TAB>ARTIFACT
 #   down<TAB>NAME<TAB>ARTIFACT
 #   mainonly<TAB>NAME
-#   checkout<TAB>NAME<TAB>SUBMODULES<TAB>FOREIGN   (one per checkout step;
-#                         SUBMODULES 1 when it sets recursive|true, FOREIGN
-#                         1 when it names a `repository:`)
 # ---------------------------------------------------------------------------
 _shape() {
 	awk '
@@ -115,38 +96,6 @@ _shape() {
 			}
 			return out
 		}
-		# The value of KEY on this (decommented) line, block (`key: v`) or
-		# flow (`{key: v, ...}`) form, quotes stripped; found in the masked
-		# line, so only in a key position. "\001" when there is no such key.
-		function val(line, key,   v) {
-			if (!match(mask(line), "(^|[{, \t])" key ":[ \t]*")) return "\001"
-			v = substr(line, RSTART + RLENGTH)
-			if (v ~ /^"/) { v = substr(v, 2); sub(/".*$/, "", v); return v }
-			if (v ~ /^\047/) { v = substr(v, 2); sub(/\047.*$/, "", v); return v }
-			# An expression is kept whole: its braces are not the mapping
-			# closing.
-			if (v ~ /^\$\{\{/) { sub(/\}\}.*$/, "}}", v); return v }
-			sub(/[ \t]+#.*$/, "", v); sub(/[,}].*$/, "", v)
-			return trim(v)
-		}
-		function readitem(line,   v) {
-			if (val(line, "uses") ~ /^actions\/checkout@/) co = 1
-			v = val(line, "submodules")
-			if (v == "recursive" || v == "true") subm = 1
-			v = val(line, "repository")
-			if (v != "\001") repo = v
-			# An alias (`*name`, `<<: *name`) pulls keys from elsewhere,
-			# which this line reader cannot see: refused, not guessed at.
-			if (mask(line) ~ /(:|^[ \t]*-)[ \t]+\*[A-Za-z0-9_.-]+[ \t]*$/ ||
-			    mask(line) ~ /<<:/) alias = 1
-		}
-		function flush() {
-			if (initem && co)
-				print "checkout\t" job "\t" subm "\t" (repo == "" ? "-" : repo) "\t" alias
-			initem = 0; co = 0
-		}
-		END { flush() }
-
 		# Comments are cut before anything is read (a full-line one leaves a
 		# blank line, which ends nothing).
 		{ $0 = decomment($0) }
@@ -185,12 +134,11 @@ _shape() {
 
 		/^jobs:[ \t]*$/ { injobs = 1; next }
 		# A top-level key other than jobs: ends the jobs block.
-		/^[^ \t#]/ && !/^jobs:/ { flush(); injobs = 0 }
+		/^[^ \t#]/ && !/^jobs:/ { injobs = 0 }
 		!injobs { next }
 
 		# Two-space indent under jobs: is a job name.
 		/^  [A-Za-z0-9_-]+:[ \t]*$/ {
-			flush()
 			job = trim($0); sub(/:$/, "", job)
 			print "job\t" job
 			pending_art = 0
@@ -215,19 +163,6 @@ _shape() {
 			next
 		}
 		inneeds && /^    [A-Za-z]/ { inneeds = 0 }
-
-		# Each list item (a step) is read on its own: its keys, up to the next
-		# item or the first line back at its own indent. A comment is prose.
-		/^[ \t]*#/ { next }
-		/^[ \t]*- / {
-			flush()
-			initem = 1; itemind = match($0, /-/) - 1
-			co = 0; subm = 0; repo = ""; alias = 0
-		}
-		initem && !/^[ \t]*- / && /[^ \t]/ && match($0, /[^ \t]/) - 1 <= itemind {
-			flush()
-		}
-		initem { readitem($0) }
 
 		# `if:` mentioning the default branch means no pull-request run.
 		/^    if:/ && /refs\/heads\/main/ { print "mainonly\t" job; next }
@@ -270,27 +205,6 @@ if [[ -f "${ALLOW_FILE}" ]]; then
 fi
 
 seen_mainonly=()
-
-# This repo's own slug, owner/name, lower case: from Actions when it is set,
-# else from the origin remote. Empty when neither says.
-own_repo="${GITHUB_REPOSITORY:-}"
-if [[ -z ${own_repo} ]]; then
-	own_repo="$(git remote get-url origin 2>/dev/null |
-		sed -n 's#^.*[:/]\([^/:]*/[^/]*\)$#\1#p' | sed 's#\.git$##')"
-fi
-own_repo="$(printf '%s' "${own_repo}" | tr '[:upper:]' '[:lower:]')"
-
-# _foreign VALUE -- true only when a checkout's `repository:` VALUE is a
-# literal slug other than this repo's. No key ("-"), an expression
-# (`${{ github.repository }}`, or any other, which cannot be read here), or a
-# repo whose own slug is unknown: all count as THIS repo, so a doubt fails
-# closed.
-_foreign() {
-	local r="$1"
-	# shellcheck disable=SC2016  # the literal `${{` of an Actions expression
-	[[ ${r} != "-" && ${r} != *'${{'* && -n ${own_repo} ]] || return 1
-	[[ "$(printf '%s' "${r}" | tr '[:upper:]' '[:lower:]')" != "${own_repo}" ]]
-}
 
 for wf_path in "${WF_DIR}"/*.yml; do
 	[[ -f "${wf_path}" ]] || continue
@@ -355,30 +269,6 @@ for wf_path in "${WF_DIR}"/*.yml; do
 		rc=1
 	done < <(printf '%s\n' "${wf}" | awk -F'\t' '$1=="flow"')
 
-	# 5. Every checkout of this repo fetches the submodules.
-	while IFS=$'\t' read -r _ job subm repo alias; do
-		[[ -n "${job}" ]] || continue
-		if [[ ${alias} == 1 ]]; then
-			echo "ERROR: ${name}: job '${job}' has a checkout step that uses a"
-			echo "  YAML alias. Its keys come from elsewhere, which this check"
-			echo "  cannot read; write them out in the step."
-			rc=1
-			continue
-		fi
-		_foreign "${repo}" && continue
-		total_co=$((total_co + 1))
-		[[ ${subm} == 1 ]] && continue
-		exempt=0
-		for e in ${SUBMODULES_EXEMPT[@]+"${SUBMODULES_EXEMPT[@]}"}; do
-			[[ "${e}" == "${name}:${job}" ]] && exempt=1
-		done
-		((exempt)) && continue
-		echo "ERROR: ${name}: job '${job}' checks out this repo without"
-		echo "  \`submodules: recursive\`. bats is a submodule, and whether a"
-		echo "  job runs it is not read here: every checkout fetches them."
-		rc=1
-	done < <(printf '%s\n' "${wf}" | awk -F'\t' '$1=="checkout"')
-
 	# 4. The required check waits for every job a pull request runs.
 	if printf '%s\n' "${wf}" | awk -F'\t' '$1=="job" && $2=="ci-passed"' |
 		grep . >/dev/null; then
@@ -418,8 +308,8 @@ if ((total_jobs == 0 || total_up == 0 || total_down == 0)); then
 fi
 
 if ((rc == 0)); then
-	printf 'workflow-check: %d job(s), %d artifact hand-off(s) all awaited, %d checkout(s) of this repo fetch submodules or are named exempt\n' \
-		"${total_jobs}" "${total_down}" "${total_co}"
+	printf 'workflow-check: %d job(s), %d artifact hand-off(s) all awaited\n' \
+		"${total_jobs}" "${total_down}"
 fi
 
 exit "${rc}"

@@ -223,10 +223,7 @@ YAML
 	assert_success
 }
 
-# Check 5: every checkout of THIS repo fetches the submodules, read per step,
-# whatever the job runs. The lint job's had none, and test-lint-gates died on
-# a missing test/bats/bin/bats (#258). Asking which jobs "run bats" was a
-# spelling chase (`make -C . test`, a direct bats call), so it is not asked.
+# _with_job STEPS appends a job `suite` with those steps to ci.yml.
 _with_job() {
 	local steps="$1"
 	cat >>"${REPO}/.github/workflows/ci.yml" <<YAML
@@ -237,183 +234,6 @@ _with_job() {
 ${steps}
       - run: true
 YAML
-}
-
-@test 'a checkout of this repo without the submodules fails' {
-	_with_job '      - uses: actions/checkout@v7'
-	_gate
-	assert_failure
-	assert_output --partial "job 'suite' checks out this repo without"
-}
-
-@test 'a checkout of this repo with the submodules passes' {
-	_with_job $'      - uses: actions/checkout@v7\n        with:\n          submodules: recursive'
-	_gate
-	assert_success
-	assert_output --partial '1 checkout(s) of this repo fetch submodules'
-}
-
-@test 'submodules: true counts, and a name: before uses: is the same step' {
-	_with_job $'      - name: Check out\n        uses: actions/checkout@v7\n        with:\n          submodules: true'
-	_gate
-	assert_success
-}
-
-@test "another repo's checkout with submodules does not cover this one's" {
-	# Credited per step: the second checkout is of another repository.
-	_with_job $'      - uses: actions/checkout@v7\n      - uses: actions/checkout@v7\n        with:\n          repository: o/other\n          submodules: recursive'
-	_gate
-	assert_failure
-	assert_output --partial "job 'suite' checks out this repo without"
-}
-
-@test "another repo's checkout alone needs no submodules" {
-	_with_job $'      - uses: actions/checkout@v7\n        with:\n          repository: o/other'
-	_gate
-	assert_success
-}
-
-@test 'whatever the job runs: no step that runs bats is needed to require them' {
-	# The old rule asked which jobs ran `make test`; this one does not ask.
-	_with_job $'      - uses: actions/checkout@v7\n      - run: echo nothing here runs bats'
-	_gate
-	assert_failure
-	assert_output --partial "job 'suite' checks out this repo without"
-}
-
-@test 'only a named exemption skips the rule, and only for its own job' {
-	# changes.yml:changes is exempt (canonical's vendored workflow).
-	cat >"${REPO}/.github/workflows/changes.yml" <<'YAML'
-name: changes
-on: push
-jobs:
-  changes:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-YAML
-	_gate
-	assert_success
-	cat >>"${REPO}/.github/workflows/changes.yml" <<'YAML'
-  other:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-YAML
-	_gate
-	assert_failure
-	assert_output --partial "changes.yml: job 'other' checks out this repo without"
-	refute_output --partial "job 'changes'"
-}
-
-# H1: `repository:` makes a checkout another repo's only when it is a literal
-# slug other than this one. This repo named by expression or by its own
-# slug, in any case, is still this repo; an expression that cannot be read
-# counts as this repo too, so a doubt fails closed.
-@test 'a checkout naming this repo by expression is still this repo' {
-	_with_job $'      - uses: actions/checkout@v7\n        with:\n          repository: ${{ github.repository }}'
-	_gate
-	assert_failure
-	assert_output --partial "job 'suite' checks out this repo without"
-}
-
-@test "a checkout naming this repo's own slug, in any case, is still this repo" {
-	_with_job $'      - uses: actions/checkout@v7\n        with:\n          repository: Just-Buildit/Just-Bashit'
-	_gate
-	assert_failure
-	assert_output --partial "job 'suite' checks out this repo without"
-}
-
-@test 'an expression the check cannot read counts as this repo' {
-	_with_job $'      - uses: actions/checkout@v7\n        with:\n          repository: ${{ inputs.repo }}'
-	_gate
-	assert_failure
-	assert_output --partial "job 'suite' checks out this repo without"
-}
-
-@test 'with no slug to compare against, a literal one counts as this repo' {
-	OWN_SLUG='' _with_job $'      - uses: actions/checkout@v7\n        with:\n          repository: o/other'
-	OWN_SLUG='' _gate
-	assert_failure
-	assert_output --partial "job 'suite' checks out this repo without"
-}
-
-# H2: the spellings of `submodules:` YAML allows all count.
-@test 'submodules is read quoted, commented and in a flow mapping' {
-	local with
-	for with in \
-		$'        with:\n          submodules: "recursive"' \
-		$'        with:\n          submodules: \'true\'' \
-		$'        with:\n          submodules: recursive  # bats' \
-		'        with: {submodules: recursive, fetch-depth: 0}'; do
-		setup
-		_with_job "      - uses: actions/checkout@v7"$'\n'"${with}"
-		_gate
-		assert_success
-	done
-}
-
-@test 'submodules: false is not submodules' {
-	_with_job $'      - uses: actions/checkout@v7\n        with:\n          submodules: false'
-	_gate
-	assert_failure
-}
-
-# An alias pulls a step's keys from elsewhere -- an anchor in an exempt job,
-# say -- which a line reader cannot follow, so a checkout using one is
-# refused rather than guessed at.
-@test 'a checkout step that uses a YAML alias is refused' {
-	_with_job $'      - uses: actions/checkout@v7\n        with: *checkout_with'
-	_gate
-	assert_failure
-	assert_output --partial 'has a checkout step that uses a'
-}
-
-# J1, as a class: a key-like string in a NON-key position is never a key.
-# Three review rounds each found one more position; this case walks them
-# all. The base is this repo's checkout, BARE, which must stay red: an
-# injected `submodules: recursive` in any of these places must not credit
-# it, and an injected `repository: o/other` must not make it someone
-# else's. Each site is one shape YAML has for text that is not a key.
-@test 'a key in a comment, a quoted value, a block scalar or another step is never read' {
-	local co='      - uses: actions/checkout@v7'
-	local -a sites=(
-		"${co}"$'\n        with:\n          fetch-depth: 0  # INJ'
-		"${co}"$'\n        with: {fetch-depth: 0}  # INJ'
-		"${co}"$'\n        with:\n          # INJ\n          fetch-depth: 0'
-		$'      - name: "INJ"\n        uses: actions/checkout@v7'
-		$'      - name: "check out, INJ"\n        uses: actions/checkout@v7'
-		"${co}"$'\n        with:\n          ref: \'INJ\''
-		"${co}"$'\n        with:\n          ref: |\n            INJ'
-		"${co}"$'\n        with:\n          ref: >-\n            INJ'
-		"${co}"$'\n      - run: |\n          INJ\n          - uses: actions/checkout@v7\n            with:\n              INJ'
-		"${co}"$'\n      - run: >\n          echo\n          INJ'
-		"${co}"$'\n      - uses: actions/setup-python@v5\n        with:\n          INJ'
-	)
-	local inj site steps passed=()
-	for inj in 'submodules: recursive' 'repository: o/other'; do
-		for site in "${sites[@]}"; do
-			setup
-			steps="${site//INJ/${inj}}"
-			_with_job "${steps}"
-			_gate
-			if [[ ${status} -eq 0 || ${output} != *"job 'suite' checks out this repo without"* ]]; then
-				passed+=("[${inj}] ${steps}")
-			fi
-		done
-	done
-	# The same bare checkout with its steps as a flow sequence: refused for
-	# its form, whatever is injected, never passed.
-	for inj in 'submodules: recursive' 'repository: o/other'; do
-		setup
-		printf 'name: flow\non: push\njobs:\n  suite:\n    runs-on: ubuntu-latest\n    steps: [{uses: actions/checkout@v7, with: {%s}}]\n' \
-			"${inj}" >"${REPO}/.github/workflows/flow.yml"
-		_gate
-		if [[ ${status} -eq 0 || ${output} != *'steps of job suite is a YAML flow collection'* ]]; then
-			passed+=("[${inj}] steps: [{uses: actions/checkout@v7, with: {${inj}}}]")
-		fi
-	done
-	((${#passed[@]} == 0)) || fail "read as a key (or as foreign):"$'\n'"$(printf '%s\n---\n' "${passed[@]}")"
 }
 
 # K1, as a class: the parser walks jobs, each job, its steps and each step as
@@ -455,17 +275,15 @@ _flow_wf() {
 	assert_output --partial 'a step of job suite is a YAML flow collection'
 	assert_output --partial 'write that step as a block list/mapping'
 	setup
-	# Flat, it is read like any step: this bare checkout of this repo is red
-	# for its submodules, not refused for its form.
+	# Flat, it is a step like any other: not refused for its form.
 	_with_job '      - {uses: actions/checkout@v7}'
 	_gate
-	assert_failure
-	assert_output --partial "job 'suite' checks out this repo without"
+	assert_success
 	refute_output --partial 'flow collection'
 }
 
 @test 'with: as a flow mapping is still read, not refused' {
-	_with_job $'      - uses: actions/checkout@v7\n        with: {submodules: recursive}'
+	_with_job $'      - uses: actions/checkout@v7\n        with: {fetch-depth: 0}'
 	_gate
 	assert_success
 	refute_output --partial 'flow collection'

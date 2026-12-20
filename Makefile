@@ -19,11 +19,14 @@ HAS_RELEASE  = 1
 # ── paths and tools ───────────────────────────────────────────────────────────
 # Recursive `=`, not `:=`: DEV_RUN is defined by standard.mk, which is
 # included at the bottom of this file.
-BATS            ?= $(shell command -v bats 2>/dev/null || echo test/bats/bin/bats)
+# bats and its two helpers come from scripts/fetch-bats.sh, which pins each
+# to a commit and its archive to a sha256: always that bats, never one a
+# machine happens to have, so every run tests with the same one.
+BATS_DIR         = .cache/bats
+BATS            ?= $(_BATS_PINNED)
 MDFORMAT         = $(DEV_RUN) mdformat
 BUMP_MY_VERSION  = $(DEV_RUN) bump-my-version
 REPORT_PATH      = test-results
-TESTHELPER_PATH  = test/test_helper
 ARTIFACT         = just-bashit.tar.gz
 
 # ── test ──────────────────────────────────────────────────────────────────────
@@ -33,7 +36,7 @@ ARTIFACT         = just-bashit.tar.gz
 # A test run must leave the tree as it found it. scripts/tree_unchanged.sh
 # is that gate, defined once and wrapped around every command that runs the
 # suite -- test, test-fast and coverage -- so none of them can skip it (#113).
-# It diffs `git status` before and after, inside the submodules too, and runs
+# It diffs `git status` before and after, and runs
 # the after-diff even when bats fails, so a red run that also damaged the
 # tree says both. The tarball is outside it: it writes $(ARTIFACT), which is
 # gitignored, and only after a green run.
@@ -61,18 +64,22 @@ endef
 
 TEST_FAST_CMD = $(TREE_UNCHANGED) $(BATS) --abort $(BATS_ARGS)
 
-# bats, bats-support and bats-assert are submodules, and a plain clone (what
-# sync-repos does on a new machine) leaves all three empty: `make test` then
-# died on a missing test/bats/bin/bats, and with bats installed system-wide,
-# on the first `load`. CI never saw it because checkout passes
-# `submodules: recursive`. One file stands for all three, the way standard.mk
-# makes `build` a prerequisite of `test`: the dependency is the check.
-SUBMODULE_STAMP = $(TESTHELPER_PATH)/bats-assert/load.bash
+# The pinned bats, fetched on first use. A phony prerequisite rather than a
+# file one: fetch-bats.sh itself skips each project whose .pin already names
+# its commit, so a moved pin is fetched on the next run, and a fetched one
+# costs nothing. Only for the pinned BATS: `BATS=<path>` names the bats to
+# run (test/tree-unchanged.bats passes a fake), and fetches nothing.
+# BATS_LIB_PATH is where test/test_helper/common-setup.bash loads
+# bats-support and bats-assert from.
+_BATS_PINNED = $(BATS_DIR)/bats-core/bin/bats
+LOCAL_TARGETS += bats-fetch
+.PHONY: bats-fetch
+bats-fetch: ## Fetch the pinned bats, bats-support and bats-assert into .cache/bats
+	@if [ '$(BATS)' = '$(_BATS_PINNED)' ]; then \
+	     bash scripts/fetch-bats.sh $(BATS_DIR); fi
 
-$(SUBMODULE_STAMP):
-	git submodule update --init
-
-test test-fast: $(SUBMODULE_STAMP)
+test test-fast test-lint-gates coverage: bats-fetch
+test test-fast test-lint-gates coverage: export BATS_LIB_PATH = $(CURDIR)/$(BATS_DIR)
 
 # ── lint dispatch ─────────────────────────────────────────────────────────────
 # mdformat is a Python tool, so pyproject.toml's dev group names it and
@@ -92,15 +99,12 @@ LINT_TOOLS = mdformat psscriptanalyzer
 PS_FILES = $(shell git ls-files '*.ps1' 2>/dev/null)
 LINT_psscriptanalyzer = ./scripts/lint-powershell.sh $(PS_FILES)
 
-# Markdown that is not ours: the bats submodules under test/ ship their own.
-MD_EXCLUDE_RE = ^test/
-
 # The file list is built here rather than with `mdformat --exclude`, which
 # needs Python 3.13+. mdformat 1.x needs 3.10, so on an older interpreter the
 # target reports and exits 0 instead of breaking `make lint` for everyone.
 define LINT_mdformat
 @if $(MDFORMAT) --version >/dev/null 2>&1; then \
-    files=$$(git ls-files '*.md' | grep -Ev '$(MD_EXCLUDE_RE)'); \
+    files=$$(git ls-files '*.md'); \
     if [ -n "$$files" ]; then $(MDFORMAT) $$files; fi; \
 else \
     echo "mdformat unavailable (needs Python >=3.10) — skipping"; \
@@ -185,15 +189,14 @@ pipefail-readers-check: ## Verify no pipefail pipe ends in grep -q, head or the 
 # where python3 is, so they run where the gates do -- `make lint`, through
 # .pre-commit-config.yaml. A run that checked nothing has not passed: one
 # with no test in it fails, and so does one where any test skipped (a TAP
-# `ok N ... # skip`), since a skip there is a gate's test not run. Bats is a
-# submodule, so the stamp is a prerequisite, as it is for `test`.
+# `ok N ... # skip`), since a skip there is a gate's test not run. It needs
+# the pinned bats, as `test` does (bats-fetch, above).
 # LINT_BATS_ARGS is what bats runs; test/suite-tags.bats points it at a
 # fixture to prove both refusals.
 LINT_BATS_ARGS ?= --filter-tags lint test
 LOCAL_TARGETS += test-lint-gates
 LOCAL_TARGETS += test-pwsh
 
-test-lint-gates: $(SUBMODULE_STAMP)
 test-lint-gates: ## Run the bats tests of lint-side gates (file_tags=lint)
 	@out=$$($(TREE_UNCHANGED) $(BATS) $(LINT_BATS_ARGS) 2>&1); rc=$$?; \
 	 printf '%s\n' "$$out"; \
@@ -217,17 +220,6 @@ ALL_DEPS = lint test
 
 # ── clean ─────────────────────────────────────────────────────────────────────
 CLEAN_PATHS = $(ARTIFACT) $(REPORT_PATH) site
-
-# `make test` writes junit XML inside the bats-assert/bats-support checkouts;
-# restoring them is what makes the submodules clean again. Guarded, so a
-# clone without submodules still cleans instead of erroring.
-define CLEAN_CMD
-@for d in bats-assert bats-support; do \
-    if [ -e "$(TESTHELPER_PATH)/$$d/.git" ]; then \
-        git -C "$(TESTHELPER_PATH)/$$d" restore .; \
-    fi; \
-done
-endef
 
 # ── coverage ──────────────────────────────────────────────────────────────────
 # Measured 69% on the kcov job. Set near the floor rather than far below it:
