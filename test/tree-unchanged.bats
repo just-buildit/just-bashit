@@ -122,11 +122,8 @@ _gate() {
 
 _make_repo() {
 	cp "${PROJECT_ROOT}/Makefile" "${PROJECT_ROOT}/standard.mk" "${REPO}/"
-	mkdir -p "${REPO}/src" "${REPO}/test/test_helper/bats-assert"
+	mkdir -p "${REPO}/src"
 	: >"${REPO}/src/lib.sh"
-	# The submodule stamp test/test-fast depend on, so make does not try to
-	# initialise submodules this repo does not have.
-	: >"${REPO}/test/test_helper/bats-assert/load.bash"
 	printf '%s\n' '*.tar.gz' test-results/ >"${REPO}/.gitignore"
 	cat >"${REPO}/fake-bats" <<'SH'
 #!/bin/sh
