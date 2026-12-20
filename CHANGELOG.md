@@ -27,6 +27,16 @@
     no longer dirty the helpers. workflow-check's gate 5, which existed to
     force that setting (#258), is gone with them. bats always runs from the
     pinned copy, never a system bats.
+- **A container fallback for that download.** When an archive download fails
+    or is refused, `fetch-bats.sh` takes the project from
+    `ghcr.io/just-buildit/bats-pinned`, through docker or podman. It uses
+    that image only when pinned by digest, and takes a tree only when its
+    `.pin` names the pinned commit. The image holds exactly the verified
+    trees: `make bats-image` builds it from `.cache/bats`, and
+    `fetch-bats.sh --check-image` refuses it unless it matches byte for byte.
+    CI runs that check on every pull request; each release pushes the image.
+    The digest is pinned by hand after the first release, and until then the
+    fallback reports that no image is pinned.
 
 ## [0.17.2] - 2026-12-12
 
