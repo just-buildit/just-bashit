@@ -112,6 +112,36 @@ jobs:
           path: dist/
       - uses: pypa/gh-action-pypi-publish@release/v1
 
+  # The bats fallback image (scripts/fetch-bats.sh): rebuilt from the
+  # verified trees, checked byte for byte again, then pushed as this
+  # release's tag. Its digest is written to the run summary; pinning it in
+  # fetch-bats.sh's FALLBACK_IMAGE is a pull request, never automatic.
+  bats-image:
+    needs: verify-ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+
+      - name: Build and check the image
+        run: make bats-image BATS_IMAGE_TAG="ghcr.io/just-buildit/bats-pinned:${TAG}"
+
+      - name: Push it and report its digest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          image="ghcr.io/just-buildit/bats-pinned:${TAG}"
+          printf '%s' "$GH_TOKEN" |
+            docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker push -q "$image"
+          digest="$(docker image inspect "$image" --format '{{index .RepoDigests 0}}')"
+          echo "bats fallback image: $digest" | tee -a "$GITHUB_STEP_SUMMARY"
+
   github-release:
     needs: publish
     runs-on: ubuntu-latest
