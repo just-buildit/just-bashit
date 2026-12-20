@@ -93,6 +93,7 @@ $psIds = [regex]::Match($ps, '(?s)\[baseline\.winget\]\s*packages = \[(.*?)\]').
 Check 'the winget baseline is declared here' (
     ([regex]::Matches($psIds, '"([^"]+)"')).Count -ge 1)
 Check 'setup-system.sh declares no [baseline.winget] of its own' ($sh -notmatch '\[baseline\.winget\]')
+Check 'the winget baseline installs GNU make (ezwinports.make)' ($psIds -match '"ezwinports\.make"')
 
 # --- argument validation -----------------------------------------------------
 "arguments"
@@ -294,6 +295,44 @@ function Add-JbWingetLinkDir { Log 'linkdir' }
 function Get-PwshExe { $env:T_PWSH }
 function Invoke-WebRequest { param($Uri, $OutFile) Set-Content -LiteralPath $OutFile -Value $env:T_INSTALLER }
 '@
+# python3: the REAL Install-JbPython3, with the programs it asks stubbed.
+# A Python "install" is a file at $env:T_EXE (dummy bytes: nothing runs it);
+# `python3` runs exactly when python3.exe sits beside it AND its directory
+# is first on PATH, which is how Windows would resolve it ahead of the
+# Store alias. T_HAVE_PY3=1: python3 already runs. T_HAVE_EXE=1: a Python is
+# installed. T_WINGET=1: winget exists; T_WINGET_MAKES=1: it installs one.
+$pythonStubs = @'
+$PythonWingetId = 'Python.Python.3.14'
+$wingetStub = {
+    Log "winget $($args -join ' ')"
+    if ($env:T_WINGET_MAKES -eq '1') {
+        New-Item -ItemType Directory -Force (Split-Path -Parent $env:T_EXE) | Out-Null
+        Set-Content -LiteralPath $env:T_EXE -Value 'MZ'
+    }
+}
+if ($env:T_HAVE_EXE -eq '1') {
+    New-Item -ItemType Directory -Force (Split-Path -Parent $env:T_EXE) | Out-Null
+    Set-Content -LiteralPath $env:T_EXE -Value 'MZ'
+}
+function Get-JbWinget { if ($env:T_WINGET -eq '1') { $wingetStub } }
+function Get-JbWingetFlag { @('--silent') }
+function Get-JbRegistryPathEntry { @() }
+function Add-JbNewPathEntry { param([string[]]$Before) Log 'newpath' }
+function Get-JbPythonExe { if (Test-Path -LiteralPath $env:T_EXE) { $env:T_EXE } }
+function Invoke-Child { param([string]$Script, [string[]]$Arguments) Log "child $(Split-Path -Leaf $Script) $($Arguments -join ' ')"; [pscustomobject]@{ Code = 0; Result = $null } }
+function Test-JbPython3 {
+    if ($env:T_HAVE_PY3 -eq '1') { return 'python3 -> 3.14.11' }
+    $dir = Split-Path -Parent $env:T_EXE
+    $first = @($env:PATH -split ';')[0]
+    if ((Test-Path -LiteralPath (Join-Path $dir 'python3.exe')) -and $first -eq $dir) { return 'python3 -> 3.14.11' }
+    $null
+}
+'@
+# Links: the REAL Add-JbWingetSymlinkDir over a sandbox LOCALAPPDATA whose
+# Links directory the test fills with a real symbolic and a real hard link.
+$linkStubs = @'
+function Invoke-Child { param([string]$Script, [string[]]$Arguments) Log "child $(Split-Path -Leaf $Script) $($Arguments -join ' ')"; [pscustomobject]@{ Code = 0; Result = $null } }
+'@
 # Every function a stub block defines must also be defined in setup-system.ps1
 # (read from the AST), or a rename of the product helper would leave the lifted
 # function calling the stub and still passing. The names that are cmdlets
@@ -324,7 +363,7 @@ function Get-DefinedFunction {
     }
     $defs
 }
-$stubText = $stubHead + "`n" + $agentStubs + "`n" + $claudeStubs
+$stubText = $stubHead + "`n" + $agentStubs + "`n" + $claudeStubs + "`n" + $pythonStubs + "`n" + $linkStubs
 $main = [IO.File]::ReadAllText($Script)
 $drift = @(Get-StubDrift $stubText @(Get-DefinedFunction $main))
 Check "every stubbed helper is defined in setup-system.ps1 or a script it dot-sources (missing: $($drift -join ', '))" ($drift.Count -eq 0)
@@ -471,6 +510,89 @@ try {
 } finally {
     Remove-Item -LiteralPath $tk -Force -ErrorAction SilentlyContinue
 }$InformationPreference = 'Continue'
+
+# --- python3 ------------------------------------------------------------------
+# Running, not existing: a python3 that resolves but exits 9009 (the Store
+# alias's answer, measured) is no python3. The REAL Invoke-JbPython and
+# Test-JbPython3 run real .cmd stand-ins found on a sandbox PATH.
+function Invoke-Py3Probe { param([string]$Body)
+    $d = Initialize-Sandbox
+    Set-Content -LiteralPath (Join-Path $d 'python3.cmd') -Encoding ascii -Value @('@echo off', $Body)
+    Invoke-Lifted -Function Invoke-JbPython, Test-JbPython3 -Stubs '' -Body 'Test-JbPython3' -Environment @{
+        PATH = "$d;$env:SystemRoot\System32" }
+}
+$r = Invoke-Py3Probe 'echo Python was not found; run without arguments to install from the Microsoft Store& exit /b 9009'
+Check 'python3: the Store alias (resolves, exits 9009) is not a python3' ($r.Out.Trim() -eq '')
+$r = Invoke-Py3Probe 'echo 3.14.11'
+Check 'python3: one that runs is reported with its version' ($r.Out -match 'python3 -> 3\.14\.11')
+
+function Invoke-Py3 { param([hashtable]$Environment = @{})
+    $e = @{ T_EXE = (Join-Path (Initialize-Sandbox) 'Python314\python.exe') }
+    foreach ($k in $Environment.Keys) { $e[$k] = $Environment[$k] }
+    # Write-Info to the host, as the real one writes to the console: the stub
+    # head's returns its line, which $why would capture with the result.
+    $r = Invoke-Lifted -Function Install-JbPython3 -Stubs $pythonStubs -Body @'
+function Write-Info { param([string]$Text) Write-Host "info: $Text" }
+$why = Install-JbPython3
+"WHY: $why"
+"FIRST: $(@($env:PATH -split ';')[0])"
+$p3 = Join-Path (Split-Path -Parent $env:T_EXE) 'python3.exe'
+"LINK: $(if (Test-Path -LiteralPath $p3) { (Get-Item -LiteralPath $p3).LinkType } else { 'none' })"
+'@ -Environment $e
+    $r | Add-Member -NotePropertyName Dir -NotePropertyValue (Split-Path -Parent $e.T_EXE) -PassThru
+}
+$r = Invoke-Py3 @{ T_HAVE_PY3 = '1'; T_WINGET = '1' }
+Check 'python3: already runs -> nothing installed, linked or moved' (
+    $r.Out -match 'WHY: \r?\n' -and $r.Log -eq '' -and $r.Out -match 'LINK: none')
+$r = Invoke-Py3 @{ T_HAVE_EXE = '1'; T_WINGET = '1' }
+Check 'python3: python.exe but no python3 -> hard link beside it, no winget' (
+    $r.Out -match 'LINK: HardLink' -and $r.Log -notmatch 'winget')
+Check '... and its directory goes first: on the user Path (-Front) and this PATH' (
+    $r.Log -match ('child update-path\.ps1 -Dir ' + [regex]::Escape($r.Dir) + ' -Front') -and
+    $r.Out -match ('FIRST: ' + [regex]::Escape($r.Dir)) -and $r.Out -match 'WHY: \r?\n')
+$r = Invoke-Py3 @{ T_WINGET = '1'; T_WINGET_MAKES = '1' }
+Check 'python3: no Python at all -> winget installs Python.Python.3.14, then links it' (
+    $r.Log -match 'winget install --id Python\.Python\.3\.14' -and $r.Out -match 'LINK: HardLink' -and $r.Out -match 'WHY: \r?\n')
+$r = Invoke-Py3 @{ T_WINGET = '1' }
+Check 'python3: winget that installs nothing is a failure that says so' ($r.Out -match 'WHY: winget ran, but no Python runs')
+$r = Invoke-Py3 @{ }
+Check 'python3: no Python and no winget is a failure that says so' ($r.Out -match 'WHY: .*winget is not available')
+$r = Invoke-Py3 @{ T_WINGET = '1'; T_WINGET_MAKES = '1'; T_DRYRUN = '1' }
+Check 'python3: a dry run names the winget install and changes nothing' (
+    $r.Out -match '(?s)would run: .*install --id Python\.Python\.3\.14' -and $r.Log -eq '' -and $r.Out -match 'LINK: none')
+$r = Invoke-Py3 @{ T_HAVE_EXE = '1'; T_DRYRUN = '1' }
+Check 'python3: a dry run with python.exe names the link and links nothing' (
+    $r.Out -match 'would hard-link' -and $r.Out -match 'LINK: none' -and $r.Log -eq '')
+
+# --- winget Links: a symbolic link's directory goes first ----------------------
+# A real symbolic link needs Developer Mode or an elevated shell (CI is one).
+$sb = Initialize-Sandbox
+$lad = Join-Path $sb 'lad'
+$links = Join-Path $lad 'Microsoft\WinGet\Links'
+$pkg = Join-Path $sb 'pkg\make\bin'
+$uvDir = Join-Path $sb 'pkg\uv'
+New-Item -ItemType Directory -Force $links, $pkg, $uvDir | Out-Null
+Set-Content -LiteralPath (Join-Path $pkg 'make.exe') -Value 'MZ'
+Set-Content -LiteralPath (Join-Path $uvDir 'uv.exe') -Value 'MZ'
+New-Item -ItemType HardLink -Path (Join-Path $links 'uv.exe') -Target (Join-Path $uvDir 'uv.exe') | Out-Null
+$canSymlink = $true
+try { New-Item -ItemType SymbolicLink -Path (Join-Path $links 'make.exe') -Target (Join-Path $pkg 'make.exe') -ErrorAction Stop | Out-Null }
+catch { $canSymlink = $false }
+if ($canSymlink) {
+    $r = Invoke-Lifted -Function Add-JbWingetSymlinkDir -Stubs $linkStubs -Body @'
+Add-JbWingetSymlinkDir
+"FIRST: $(@($env:PATH -split ';')[0])"
+'@ -Environment @{ LOCALAPPDATA = $lad }
+    Check 'links: a symbolic link''s target directory goes first on the user Path (-Front)' (
+        $r.Log -match ('child update-path\.ps1 -Dir ' + [regex]::Escape($pkg) + ' -Front'))
+    Check '... and first on this PATH' ($r.Out -match ('FIRST: ' + [regex]::Escape($pkg)))
+    Check '... and a hard link (uv) is left alone' ($r.Log -notmatch 'pkg\\uv')
+} elseif ($env:JB_REAL_WINDOWS_RUNS -eq '1') {
+    Check 'links: this runner can create a symbolic link (it is elevated)' $false
+} else {
+    "  skip  links: no symbolic-link privilege here (no Developer Mode, not elevated); CI runs these"
+}
+
 Remove-Item -Recurse -Force $root
 "`n$pass passed, $fail failed"
 exit $fail
