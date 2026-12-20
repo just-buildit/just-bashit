@@ -119,4 +119,4 @@ packages = [
 
 # macOS ships ssh-keygen in the base system, so brew has nothing to add.
 [dev.brew]
-packages = ["bash", "coreutils", "diffutils", "bats-core", "gnupg", "age", "jq"]
+packages = ["bash", "coreutils", "diffutils", "gnupg", "age", "jq"]

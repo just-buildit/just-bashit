@@ -1,8 +1,15 @@
 #!/usr/bin/env bash
 
+# The repo root, read here at load time, where BASH_SOURCE[0] is this file
+# (inside a test it can be bats' preprocessed copy; see below).
+_JB_REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+
 _common_setup() {
-	load 'test_helper/bats-support/load'
-	load 'test_helper/bats-assert/load'
+	# From the pinned download (scripts/fetch-bats.sh). `make test` sets
+	# BATS_LIB_PATH; bats run by hand finds them in the repo's .cache/bats.
+	: "${BATS_LIB_PATH:=$_JB_REPO_ROOT/.cache/bats}"
+	bats_load_library bats-support
+	bats_load_library bats-assert
 	# get the containing directory of this file
 	# use $BATS_TEST_FILENAME instead of ${BASH_SOURCE[0]} or $0,
 	# as those will point to the bats executable's location or the preprocessed file respectively
