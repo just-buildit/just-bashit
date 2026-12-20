@@ -77,6 +77,30 @@ try {
     $r = Invoke-Up -Dir $dir
     Check 'a missing key is created' ($r.Code -eq 0 -and (Get-RawPath).Raw -eq $dir)
 
+    # -Front: first on the user Path, moved there if it is further down.
+    function Write-RawPath($v) {
+        New-ItemProperty -LiteralPath $key -Name Path -PropertyType ExpandString -Value $v -Force | Out-Null
+    }
+    Write-RawPath '%USERPROFILE%\bin;C:\Tools'
+    $r = Invoke-Up -Dir $dir -Front -DryRun
+    Check '-Front dry run: says it would put it first, writes nothing' (
+        $r.Out -match 'would put .* first' -and (Get-RawPath).Raw -eq '%USERPROFILE%\bin;C:\Tools')
+    $r = Invoke-Up -Dir $dir -Front
+    $p = Get-RawPath
+    Check '-Front: a new directory goes first, the rest keep order and %VARS%' (
+        $r.Code -eq 0 -and $p.Raw -eq "$dir;%USERPROFILE%\bin;C:\Tools" -and $p.Kind -eq 'ExpandString')
+    $r = Invoke-Up -Dir $dir -Front
+    Check '-Front: already first changes nothing' ($r.Out -match 'already first' -and (Get-RawPath).Raw -eq "$dir;%USERPROFILE%\bin;C:\Tools")
+    Write-RawPath "%USERPROFILE%\bin;$dir\;C:\Tools"
+    $r = Invoke-Up -Dir $dir -Front -DryRun
+    Check '-Front dry run: one further down would be moved, nothing written' (
+        $r.Out -match 'would move' -and (Get-RawPath).Raw -eq "%USERPROFILE%\bin;$dir\;C:\Tools")
+    $r = Invoke-Up -Dir $dir -Front
+    Check '-Front: one further down (trailing slash too) is moved first, not duplicated' (
+        $r.Out -match 'moved first' -and (Get-RawPath).Raw -eq "$dir;%USERPROFILE%\bin;C:\Tools")
+    $r = Invoke-Up -Dir $dir
+    Check 'without -Front, present anywhere is still unchanged' ($r.Out -match 'unchanged' -and (Get-RawPath).Raw -eq "$dir;%USERPROFILE%\bin;C:\Tools")
+
     # The calling session is told through the reload marker.
     $marker = Join-Path ([IO.Path]::GetTempPath()) "jb-up-marker-$PID"
     Remove-Item $marker -ErrorAction SilentlyContinue
