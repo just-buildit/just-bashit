@@ -22,7 +22,7 @@ _common_setup
 }
 
 @test 'the lint-tagged files are exactly the ones make lint runs' {
-	local bats="${PROJECT_ROOT}/test/bats/bin/bats" all lint suite
+	local bats="${PROJECT_ROOT}/.cache/bats/bats-core/bin/bats" all lint suite
 	all="$("${bats}" --count "${PROJECT_ROOT}/test")"
 	lint="$("${bats}" --count --filter-tags lint "${PROJECT_ROOT}/test")"
 	suite="$("${bats}" --count --filter-tags '!lint' "${PROJECT_ROOT}/test")"
@@ -48,7 +48,7 @@ _lint_gates() {
 	# `bats` is what `command -v bats` would otherwise find.
 	run env -i PATH="${PATH}" HOME="${HOME}" TMPDIR="${TMPDIR:-/tmp}" \
 		make -s -C "${PROJECT_ROOT}" --no-print-directory test-lint-gates \
-		BATS="${PROJECT_ROOT}/test/bats/bin/bats" LINT_BATS_ARGS="${dir}"
+		BATS="${PROJECT_ROOT}/.cache/bats/bats-core/bin/bats" LINT_BATS_ARGS="${dir}"
 }
 
 @test 'test-lint-gates passes a run where every test ran and passed' {

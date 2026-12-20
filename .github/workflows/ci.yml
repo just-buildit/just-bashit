@@ -84,8 +84,6 @@ jobs:
         run: apk add --update --no-cache bash git
 
       - uses: actions/checkout@v7
-        with:
-          submodules: recursive
 
       # Every container above runs as root with no sudo package installed.
       # install-deps.sh derives that and omits the prefix, so one invocation
@@ -96,8 +94,8 @@ jobs:
       # The container runs as root, but the checkout belongs to the runner's
       # user, so git refuses the repo as "dubious ownership". actions/checkout
       # trusts it only in a temporary config it removes again, and `make test`
-      # runs git (the tree-unchanged gate) -- including in the submodules,
-      # hence '*'. The container is discarded with the job.
+      # runs git (the tree-unchanged gate), hence safe.directory. The
+      # container is discarded with the job.
       - name: Trust the checkout for git
         run: git config --global --add safe.directory '*'
 
@@ -133,8 +131,6 @@ jobs:
       # unprivileged user with passwordless sudo, but brew is never prefixed
       # with it — Homebrew refuses to run as root.
       - uses: actions/checkout@v7
-        with:
-          submodules: recursive
 
       - name: Install dependencies (bootstrap.toml)
         run: bash src/just_bashit/install-deps.sh --verbose
@@ -165,8 +161,6 @@ jobs:
         shell: pwsh
     steps:
       - uses: actions/checkout@v7
-        with:
-          submodules: recursive
 
       # JB_REAL_WINDOWS_RUNS=1: this runner is elevated and disposable, so the
       # real windows-sshd / winget / registry Path / broadcast runs execute
@@ -197,8 +191,6 @@ jobs:
         run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git
 
       - uses: actions/checkout@v7
-        with:
-          submodules: recursive
 
       - name: Install dependencies (bootstrap.toml)
         run: bash src/just_bashit/install-deps.sh --verbose
@@ -242,12 +234,7 @@ jobs:
       security-events: write
 
     steps:
-      # The submodules too: `make lint` runs bats (test-lint-gates), and
-      # bats is a submodule. workflow_check.sh holds every job that runs
-      # make lint/test/coverage to this.
       - uses: actions/checkout@v7
-        with:
-          submodules: recursive
 
       - uses: astral-sh/setup-uv@v9.0.0
         with:
@@ -290,8 +277,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
-        with:
-          submodules: recursive
 
       - uses: astral-sh/setup-uv@v9.0.0
         with:
@@ -402,8 +387,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
-        with:
-          submodules: recursive
 
       - uses: actions/setup-python@v7
         with:

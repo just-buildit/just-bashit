@@ -16,6 +16,18 @@
 - **`update-path -Front`** puts a directory first on the user Path, moving
     it there when it is further down, with `%VARS%` and the value type kept.
 
+### Changed
+
+- **bats is a pinned download, not three submodules.** `scripts/fetch-bats.sh`
+    puts bats-core, bats-support and bats-assert in a gitignored
+    `.cache/bats`, each at the commit the submodule pinned, and refuses any
+    archive whose sha256 is not the pinned one. `make test`, `test-fast`,
+    `test-lint-gates` and `coverage` fetch it first. A plain clone now runs
+    the suite, no checkout needs `submodules: recursive`, and the suite can
+    no longer dirty the helpers. workflow-check's gate 5, which existed to
+    force that setting (#258), is gone with them. bats always runs from the
+    pinned copy, never a system bats.
+
 ## [0.17.2] - 2026-12-12
 
 ### Fixed
