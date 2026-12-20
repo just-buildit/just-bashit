@@ -285,11 +285,27 @@ jobs:
       - name: make docs-check
         run: make docs-check
 
+  # The bats fallback image: built from the verified .cache/bats and refused
+  # unless it holds those trees byte for byte -- on every pull request, so a
+  # release never publishes the first one this checked. release.yml pushes it.
+  bats-image:
+    needs: changes
+    if: needs.changes.outputs.src == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: make bats-image
+        run: make bats-image
+
   ci-passed:
     name: CI passed
     # `changes` too: if it fails, nothing below it ran, and that is not a
     # pass. A job it skipped (an already-tested tree) is `skipped`, which is.
-    needs: [changes, test, test-macos, test-windows-native, coverage, lint, docs]
+    needs: [changes, test, test-macos, test-windows-native, coverage, lint, docs, bats-image]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     if: always()

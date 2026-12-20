@@ -73,10 +73,25 @@ TEST_FAST_CMD = $(TREE_UNCHANGED) $(BATS) --abort $(BATS_ARGS)
 # bats-support and bats-assert from.
 _BATS_PINNED = $(BATS_DIR)/bats-core/bin/bats
 LOCAL_TARGETS += bats-fetch
+LOCAL_TARGETS += bats-image
 .PHONY: bats-fetch
 bats-fetch: ## Fetch the pinned bats, bats-support and bats-assert into .cache/bats
 	@if [ '$(BATS)' = '$(_BATS_PINNED)' ]; then \
 	     bash scripts/fetch-bats.sh $(BATS_DIR); fi
+
+# The fallback image: the verified trees above, and nothing else. Built from
+# .cache/bats, never a fresh download, and refused unless it holds those trees
+# byte for byte. CI builds and checks it on every pull request; a release
+# publishes it to BATS_IMAGE, and fetch-bats.sh pins the digest. The PINNED
+# image is checked against the pins too, so the two cannot drift apart.
+BATS_IMAGE ?= ghcr.io/just-buildit/bats-pinned
+BATS_IMAGE_TAG ?= $(BATS_IMAGE):local
+DOCKER ?= docker
+.PHONY: bats-image
+bats-image: bats-fetch ## Build the bats fallback image from .cache/bats and check it
+	$(DOCKER) build -q -f docker/bats-pinned/Dockerfile -t $(BATS_IMAGE_TAG) $(BATS_DIR)
+	JB_BATS_DOCKER=$(DOCKER) scripts/fetch-bats.sh --check-image $(BATS_IMAGE_TAG) $(BATS_DIR)
+	JB_BATS_DOCKER=$(DOCKER) scripts/fetch-bats.sh --check-pinned $(BATS_DIR)
 
 test test-fast test-lint-gates coverage: bats-fetch
 test test-fast test-lint-gates coverage: export BATS_LIB_PATH = $(CURDIR)/$(BATS_DIR)
@@ -253,7 +268,7 @@ GATES_PROVISION = install-deps coverage docs
 # The strict docs build guards every PR (ci.yml's `docs` job, #240). The
 # deploy job's `make docs` above is the site build it publishes, not a gate:
 # the same build already passed here before merge.
-GATES_DEPS = lint test-all docs-check
+GATES_DEPS = lint test-all docs-check bats-image
 
 # A report is not a gate; this is the gate. sed rather than `grep -oP`, which
 # is GNU-only and would fail on the macOS runner.
