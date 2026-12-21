@@ -365,6 +365,9 @@ wheels = [
 name = "just-bashit"
 version = "0.18.0"
 source = { editable = "." }
+dependencies = [
+    { name = "just-runit" },
+]
 
 [package.dev-dependencies]
 dev = [
@@ -380,6 +383,7 @@ dev = [
 ]
 
 [package.metadata]
+requires-dist = [{ name = "just-runit", specifier = ">=0.19.0" }]
 
 [package.metadata.requires-dev]
 dev = [
@@ -391,6 +395,14 @@ dev = [
     { name = "mdformat-mkdocs", marker = "python_full_version >= '3.10'" },
     { name = "pre-commit" },
     { name = "zensical", marker = "python_full_version >= '3.10'", specifier = ">=0.0.29" },
+]
+
+[[package]]
+name = "just-runit"
+version = "0.19.0"
+source = { registry = "https://pypi.org/simple" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/a9/c5/ecfe04981f24562351291937637e527acb2a9b656b7dd4710594adaea6ee/just_runit-0.19.0-py3-none-any.whl", hash = "sha256:7a64138ef08921b3a858625298af948b6b5b6e76741fe7dd11fbbf7aaf71ac00", size = 247991, upload-time = "2026-12-21T16:28:50.996Z" },
 ]
 
 [[package]]
