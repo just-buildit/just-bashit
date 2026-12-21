@@ -4,6 +4,13 @@
 
 ### Changed
 
+- **The docs site redirects to just-runit** (#308). Every page published at
+    `/just-bashit/` now sends the reader to the same page on
+    <https://just-buildit.github.io/just-runit/>, fragment included.
+    `scripts/redirect-site.sh` rewrites the built site in deploy-docs;
+    `test/redirect-site.bats` holds the mapping, the refusals and the CI
+    wiring.
+
 - **The bats download's container fallback is pinned** (#316): v0.18.0's
     `ghcr.io/just-buildit/bats-pinned` image, by digest. CI's
     `--check-pinned` now checks that image against the pins on every run.

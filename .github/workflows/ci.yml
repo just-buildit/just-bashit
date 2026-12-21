@@ -470,6 +470,12 @@ jobs:
       - name: Move badge JSON to site root
         run: mv site/coverage/coverage-badge.json site/coverage-badge.json || true
 
+      # just-bashit is now just-runit (#308): every page published here is a
+      # redirect to the same page on just-runit's site. Last, after every
+      # step that writes into site/.
+      - name: Redirect every page to just-runit
+        run: bash scripts/redirect-site.sh site https://just-buildit.github.io/just-runit/
+
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site
