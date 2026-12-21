@@ -167,8 +167,12 @@ jobs:
       # here (test/windows-real.windows.ps1). The runner fails this job if the
       # variable is missing, so they cannot be skipped into a green.
       # secret.Tests.ps1 runs the real age; the suite fails on CI without it.
+      # --source winget: accept THAT source's agreement only, as install-deps
+      # does. Accepting every source's here would accept msstore's too and
+      # hide #312 (a list probe over every source failing on a fresh box)
+      # from windows-real.windows.ps1, which checks the agreement is unset.
       - name: Install age (for secret.ps1's tests)
-        run: winget install --id FiloSottile.age --exact --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
+        run: winget install --id FiloSottile.age --exact --source winget --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
 
       - name: Native PowerShell tests (pwsh 7 and Windows PowerShell 5.1)
         env:

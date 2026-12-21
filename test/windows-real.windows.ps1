@@ -26,6 +26,12 @@
                          removed, and the machine is looked at again:
                          service Stopped, nothing listening, the key gone.
 
+      install-deps.ps1   with msstore's source agreement never accepted
+                         (the runner's state, a fresh box's): Git from the
+                         runner image and age from winget both read as
+                         already installed, nothing is installed or
+                         upgraded, and the run exits 0 (#312).
+
       setup-system.ps1  `-Steps tools` installs uv with real winget: the
                          step reports ok (it checks uv on ITS OWN process
                          PATH after the install, so that is the process-PATH
@@ -279,6 +285,33 @@ Check 'after removal no just-bashit scheduled task is left' (
     -not (Get-ScheduledTask -TaskPath '\just-bashit\' -ErrorAction SilentlyContinue))
 Check 'after removal the jb-sshd-wsl firewall rule is gone' (
     $wslRule0 -or -not (Get-NetFirewallRule -Name 'jb-sshd-wsl' -ErrorAction SilentlyContinue))
+
+# ===========================================================================
+# 1b. install-deps.ps1: the winget list probe on a machine whose msstore
+#     source agreement was never accepted (just-buildit/just-bashit#312)
+# ===========================================================================
+"== install-deps.ps1: real winget probe, msstore agreement not accepted"
+$wg = (Get-Command winget -ErrorAction SilentlyContinue).Source
+if ($wg) {
+    # The condition itself: a list over every source fails here. If a runner
+    # image ever accepts msstore's agreement, this goes red rather than the
+    # checks below passing without testing anything.
+    & $wg list --id Git.Git --exact --disable-interactivity *> $null
+    Check "this runner has not accepted msstore's agreement (list over every source fails)" ($LASTEXITCODE -ne 0)
+    # Git came with the runner image, not from winget; age came from the
+    # job's winget step. Both must read as installed, and neither may be
+    # reinstalled or upgraded.
+    $toml = Join-Path $Work 'probe.toml'
+    '[dev.winget]' + "`n" + 'packages = ["Git.Git", "FiloSottile.age"]' | Set-Content -LiteralPath $toml
+    $out = & $Pwsh -NoProfile -File (Join-Path $Src 'install-deps.ps1') -File $toml -Group dev -Yes 2>&1 |
+        ForEach-Object { "$_" }
+    $code = $LASTEXITCODE
+    $out | ForEach-Object { "    | $_" }
+    Check 'install-deps.ps1 -Group dev -Yes exits 0' ($code -eq 0)
+    Check 'a Git installed by the runner image reads as already installed' ($out -match 'Git\.Git already installed')
+    Check 'an age winget installed reads as already installed' ($out -match 'FiloSottile\.age already installed')
+    Check 'nothing is installed or upgraded' (-not ($out -match 'installing '))
+}
 
 # ===========================================================================
 # 2. setup-system.ps1: real winget, and the registry Path diff
