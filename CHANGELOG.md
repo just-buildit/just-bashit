@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **The bats download's container fallback is pinned** (#316): v0.18.0's
+    `ghcr.io/just-buildit/bats-pinned` image, by digest. CI's
+    `--check-pinned` now checks that image against the pins on every run.
+
 ## [0.18.0] - 2026-12-20
 
 ### Added

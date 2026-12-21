@@ -51,9 +51,10 @@ bats-assert   bats-core/bats-assert   697471b7a89d3ab38571f38c6c7c4b460d1f5e35 8
 # The fallback: an image holding exactly the three trees above, each with
 # its .pin, built from docker/bats-pinned/Dockerfile and pushed by
 # release.yml's bats-image job on each release. Pinned BY DIGEST, which is the
-# content's own hash, so it is as verified as the sha256s above. Empty
-# until that job has published one: copy the digest it reports here.
-FALLBACK_IMAGE=""
+# content's own hash, so it is as verified as the sha256s above. This one is
+# v0.18.0's (release run 50710609901); a pin move empties it until the next
+# release publishes a new image.
+FALLBACK_IMAGE="ghcr.io/just-buildit/bats-pinned@sha256:c80fad74d0e1d9148ea9d370de4ced84b3faf55fe5499118e49aeebf06b5b14b"
 
 if [[ -n "${JB_BATS_PINS:-}" ]]; then PINS="$JB_BATS_PINS"; fi
 if [[ -n "${JB_BATS_IMAGE+set}" ]]; then FALLBACK_IMAGE="$JB_BATS_IMAGE"; fi
