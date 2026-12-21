@@ -8,9 +8,12 @@ pure = true
 [project]
 name = "just-bashit"
 version = "0.18.0"
-description = "One curl. Any machine. Your shell. A bare box becomes a working dev machine in one command; every script runs straight from a URL."
+description = "just-bashit is now just-runit: this package installs just-runit."
 readme = "README.md"
 requires-python = ">=3.9"
+# just-bashit is now just-runit (#308). This package installs just-runit;
+# every command below runs just-runit's code, not this package's.
+dependencies = ["just-runit>=0.19.0"]
 authors = [
     { name = "Matthew T Hunter", email = "matthew.t.hunter@aero.org" },
 ]
@@ -26,18 +29,22 @@ classifiers = [
     "Topic :: Utilities",
 ]
 
+# The same command names just-bashit 0.18.0 installed, pointing at
+# just-runit. They are not optional: pip installs just-runit first and then
+# removes 0.18.0's files, its copies of these included, so without them an
+# upgrade with pip ends with no jbx at all (measured: only jrx survived).
 [project.scripts]
-jb     = "just_bashit._launcher:jb"
-jbx    = "just_bashit._launcher:jbx"
-jb-inspect = "just_bashit._launcher:jb_inspect"
-jb-setup-system = "just_bashit._launcher:jb_setup_system"
-jb-ssh-to-windows = "just_bashit._launcher:jb_ssh_to_windows"
-jb-runner-host = "just_bashit._launcher:jb_runner_host"
+jb     = "just_runit._launcher:jb"
+jbx    = "just_runit._launcher:jbx"
+jb-inspect = "just_runit._launcher:jb_inspect"
+jb-setup-system = "just_runit._launcher:jb_setup_system"
+jb-ssh-to-windows = "just_runit._launcher:jb_ssh_to_windows"
+jb-runner-host = "just_runit._launcher:jb_runner_host"
 
 [project.urls]
-Homepage      = "https://just-buildit.github.io/just-bashit/"
+Homepage      = "https://just-buildit.github.io/just-runit/"
 Repository    = "https://github.com/just-buildit/just-bashit"
-Documentation = "https://just-buildit.github.io/just-bashit/"
+Documentation = "https://just-buildit.github.io/just-runit/"
 Changelog     = "https://github.com/just-buildit/just-bashit/blob/main/CHANGELOG.md"
 
 [dependency-groups]

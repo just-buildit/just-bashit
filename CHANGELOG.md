@@ -4,6 +4,20 @@
 
 ### Changed
 
+- **just-bashit is now just-runit, and this package installs it** (#308).
+    `pip install just-bashit` now installs `just-runit>=0.19.0`, and the
+    commands this package used to ship (`jb`, `jbx`, `jb-inspect`,
+    `jb-setup-system`, `jb-ssh-to-windows`, `jb-runner-host`) run
+    just-runit's code. They stay declared here on purpose: pip installs
+    just-runit first and then removes 0.18.0's files, so without them an
+    upgrade with pip ends with only `jrx`. The scripts under
+    `src/just_bashit/` still ship as inert package data; nothing runs them.
+    Uninstalling just-bashit removes those shared commands too;
+    `pip install --force-reinstall just-runit` puts them back. Install
+    `just-runit` directly from now on.
+
+### Changed
+
 - **The docs site redirects to just-runit** (#308). Every page published at
     `/just-bashit/` now sends the reader to the same page on
     <https://just-buildit.github.io/just-runit/>, fragment included.

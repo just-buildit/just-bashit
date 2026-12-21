@@ -11,6 +11,13 @@
 
 <!-- END FRONMATTER - BEGIN USER CONTENT -->
 
+> **just-bashit is now [just-runit](https://github.com/just-buildit/just-runit).**
+> This package installs just-runit and nothing else; its commands (`jbx`,
+> `jb-*`) run just-runit's code. Install `just-runit` directly from now on,
+> and use `jrx`, its new name for `jbx`. Docs:
+> <https://just-buildit.github.io/just-runit/>. Everything below describes
+> just-bashit 0.18.0 and is kept for reference.
+
 # just-bashit
 
 **One curl. Any machine. Your shell.**
