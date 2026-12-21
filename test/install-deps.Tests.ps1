@@ -184,21 +184,30 @@ $r = Invoke-Installer -Arguments '-File', $deps -Environment @{ JB_WINGET = ''; 
 Check 'no winget, real run: exit 1, names the fix' ($r.Code -eq 1 -and $r.Out -match 'winget not found')
 
 # A stub winget: `list` says "installed" only once `install` has run for that
-# id (a marker file per id), and every call is logged. This is the shape of
-# the real tool the installer relies on: list exit 0 versus non-zero.
+# id (a marker file per id), and every call is logged. It answers the way the
+# real tool does on a FRESH machine, where msstore's source agreement was
+# never accepted (just-buildit/just-bashit#312): a list that does not name
+# --source winget with --accept-source-agreements fails with
+# SOURCE_AGREEMENTS_NOT_ACCEPTED (0x8A150046); an absent id is
+# NO_APPLICATIONS_FOUND (0x8A150014), not 1.
 $stub = Join-Path $root 'winget.cmd'
 $log = Join-Path $root 'winget.log'
 @"
 @echo off
 echo %* >> "$log"
-if "%1"=="list" (
-    if exist "$root\inst-%3" (exit /b 0) else (exit /b 1)
-)
 if "%1"=="install" (
     echo. > "$root\inst-%3"
     exit /b 0
 )
-exit /b 9
+if not "%1"=="list" exit /b 9
+rem Plain `if errorlevel` lines: an `exit /b` reached through `||` hands
+rem the caller 0, which would make this stub accept any list.
+echo %* | findstr /c:"--source winget" >nul
+if errorlevel 1 exit /b -1978335162
+echo %* | findstr /c:"--accept-source-agreements" >nul
+if errorlevel 1 exit /b -1978335162
+if exist "$root\inst-%3" exit /b 0
+exit /b -1978335212
 "@ | Set-Content -LiteralPath $stub -Encoding ascii
 
 $plain = Join-Path $root 'plain.toml'
@@ -221,9 +230,23 @@ Check 're-run: nothing is installed twice (list probe, not install exit code)' (
 # An install that "succeeds" but leaves the id unlisted is a failure: the
 # probe decides, not the exit code.
 $liar = Join-Path $root 'liar.cmd'
-"@echo off`r`nif `"%1`"==`"list`" exit /b 1`r`nexit /b 0" | Set-Content -LiteralPath $liar -Encoding ascii
+"@echo off`r`nif `"%1`"==`"list`" exit /b -1978335212`r`nexit /b 0" | Set-Content -LiteralPath $liar -Encoding ascii
 $r = Invoke-Installer -Arguments '-File', $plain -Environment @{ JB_WINGET = $liar; JB_VSWHERE = '' }
 Check 'install exits 0 but id still unlisted: exit 1' ($r.Code -eq 1)
+
+# A list that cannot answer (any exit but 0 and NO_APPLICATIONS_FOUND) is an
+# error naming its exit code, and nothing is installed over the top: before
+# #312 it read as "absent", so an installed uv was upgraded.
+$mute = Join-Path $root 'mute.cmd'
+$muteLog = Join-Path $root 'mute.log'
+"@echo off`r`necho %* >> `"$muteLog`"`r`nif `"%1`"==`"list`" exit /b -1978335162`r`nexit /b 0" |
+    Set-Content -LiteralPath $mute -Encoding ascii
+$r = Invoke-Installer -Arguments '-File', $plain -Environment @{ JB_WINGET = $mute; JB_VSWHERE = '' }
+$calls = @(Get-Content -LiteralPath $muteLog)
+Check 'a probe that cannot answer: exit 1, names the exit code' (
+    $r.Code -eq 1 -and $r.Out -match 'exit code -1978335162, 0x8A150046')
+Check 'a probe that cannot answer: nothing is installed' (
+    @($calls | Where-Object { $_ -match '^install ' }).Count -eq 0)
 
 # A vs_requires id is placed on a command line: refuse anything not a plain
 # dotted name rather than trying to quote it.

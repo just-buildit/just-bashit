@@ -38,6 +38,19 @@
     The digest is pinned by hand after the first release, and until then the
     fallback reports that no image is pinned.
 
+### Fixed
+
+- **install-deps.ps1 no longer reports every winget package failed on a
+    fresh machine** (#312). Its "is it installed?" probe listed every
+    winget source, msstore included, and on a machine where msstore's
+    agreement was never accepted (a new box, a hosted runner) that list
+    fails, which read as "not installed": a package winget had just
+    installed was reported failed, and one already there was upgraded. The
+    probe now asks the winget source with its agreement accepted, as the
+    installs do, and an exit code other than "found" or "not found" is an
+    error naming the code, never "absent". A real run on the Windows
+    runner, which has not accepted msstore's agreement, checks it.
+
 ## [0.17.2] - 2026-12-12
 
 ### Fixed
