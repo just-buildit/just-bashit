@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-21
+
 ### Changed
 
 - **just-bashit is now just-runit, and this package installs it** (#308).
