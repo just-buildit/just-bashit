@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-20
+
 ### Added
 
 - **`jbx setup-system` on Windows installs GNU make and makes `python3`
